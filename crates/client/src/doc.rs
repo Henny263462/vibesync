@@ -1,7 +1,7 @@
 use crate::error::{Error, Result};
 use crate::login::Login;
 use loro::cursor::{Cursor, Side};
-use loro::{LoroDoc, UpdateOptions, VersionVector};
+use loro::{LoroDoc, VersionVector};
 use sha2::{Digest, Sha256};
 use std::sync::{Arc, Mutex, MutexGuard};
 use vibesync_keys::is_id;
@@ -78,17 +78,7 @@ impl Doc {
     }
 
     pub fn set_text(&self, name: &str, text: &str) -> Result<()> {
-        self.edit(|loro| {
-            let own = loro.get_text(name);
-            if own.to_string() == text {
-                return Ok(());
-            }
-            let quick = UpdateOptions { timeout_ms: Some(200.0), ..UpdateOptions::default() };
-            if own.update(text, quick).is_err() {
-                let _ = own.update_by_line(text, UpdateOptions::default());
-            }
-            Ok(())
-        })
+        self.edit(|loro| crate::text::set_text(&loro.get_text(name), text))
     }
 
     pub fn pin(&self, name: &str, at: usize) -> Option<Vec<u8>> {

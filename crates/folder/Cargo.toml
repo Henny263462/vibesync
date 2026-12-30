@@ -6,3 +6,17 @@ repository.workspace = true
 edition.workspace = true
 
 [dependencies]
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+thiserror = "2.0.27"
+tokio = { version = "1.55.1", features = ["rt", "time", "sync", "macros"] }
+vibesync = { version = "0.1.0", path = "../client" }
+
+[dev-dependencies]
+tempfile = "3.27.0"
+tokio = { version = "1.55.1", features = ["full"] }
+vibesync-server = { path = "../server" }
+reqwest = { version = "0.13.6", default-features = false, features = ["json", "rustls"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
+vibesync-keys = { path = "../keys" }

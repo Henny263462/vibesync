@@ -193,6 +193,10 @@ impl Sync {
         self.login()?.persist(&[])
     }
 
+    pub fn is_caught_up(&self, space: &str) -> bool {
+        self.login().is_ok_and(|login| login.spaces().get(space).is_some_and(|known| known.last >= known.space.head))
+    }
+
     pub fn is_sent(&self) -> bool {
         self.login().is_ok_and(|login| login.dirty().is_empty())
     }
