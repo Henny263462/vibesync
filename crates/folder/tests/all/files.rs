@@ -118,7 +118,8 @@ async fn live_pages_and_drawings_reach_the_file() {
     ink::cut(&drawing, "a").unwrap();
     ben.mirror.edited(&drawing);
     until(|| async { !anna.read("Attachments/Seite.svg").contains("id=\"a\"") }).await;
-    assert_eq!(anna.mirror.path(one.id()), Some("seite.md".into()));
+    assert_eq!(anna.mirror.path(one.id()), Some("Seite.md".into()));
+    assert!(anna.mirror.page("SEITE.md").is_some_and(|page| page.id() == one.id()));
     assert!(anna.sync.docs(&space).unwrap().len() >= 4);
 }
 

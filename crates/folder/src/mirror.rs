@@ -79,7 +79,7 @@ impl Worker {
         }
         self.rounds = self.rounds.wrapping_add(u32::from(quiet));
         let (again, notes) = (pass.again, std::mem::take(&mut pass.notes));
-        let paths = self.memory.files.iter().map(|(id, base)| (lower(&base.path), id.clone())).collect();
+        let paths = self.memory.files.iter().map(|(id, base)| (id.clone(), base.path.clone())).collect();
         *held(&self.shared.paths) = paths;
         if self.memory != before {
             self.memory.save(&self.options.memory)?;
@@ -136,12 +136,13 @@ impl Mirror {
     }
 
     pub fn page(&self, path: &str) -> Option<Doc> {
-        let id = held(&self.shared.paths).get(&lower(path)).cloned()?;
+        let wanted = lower(path);
+        let id = held(&self.shared.paths).iter().find(|(_, path)| lower(path) == wanted).map(|(id, _)| id.clone())?;
         self.sync.doc(&self.space, &id).ok().filter(|doc| Kind::Text.render(doc.loro()).is_some())
     }
 
     pub fn path(&self, doc: &str) -> Option<String> {
-        held(&self.shared.paths).iter().find(|(_, id)| *id == doc).map(|(path, _)| path.clone())
+        held(&self.shared.paths).get(doc).cloned()
     }
 
     pub fn stop(mut self) {
