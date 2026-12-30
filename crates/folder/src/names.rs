@@ -87,8 +87,7 @@ mod tests {
             "x ",
             "a/ /b",
         ];
-        for path in bad.iter().chain(&["LPT9", "~$x.docx", "a/\u{202e}gpj.exe", "a\nb", "COM².md", "GIT~1/hooks/x", "a/VIBENO~1/x", "LONGN~12.MD"])
-        {
+        for path in bad.iter().chain(&["LPT9", "~$x.docx", "a/\u{202e}gpj.exe", "a\nb", "COM².md", "GIT~1/hooks/x", "a/VIBENO~1/x", "LONGN~12.MD"]) {
             assert!(!is_safe(path), "{path:?}");
         }
         assert!(!is_safe(&"x".repeat(300)));
