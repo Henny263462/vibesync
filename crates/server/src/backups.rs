@@ -38,6 +38,7 @@ fn save(app: &App) -> Result<()> {
     let link = Connection::open_with_flags(app.config.data.join("vibesync.db"), OpenFlags::SQLITE_OPEN_READ_WRITE)?;
     link.busy_timeout(std::time::Duration::from_secs(30))?;
     link.execute("VACUUM INTO ?1", [part.to_string_lossy()])?;
+    crate::people::renew(&Connection::open(&part)?)?;
     std::fs::rename(part, path)?;
     for old in all(app)?.iter().skip(KEEP) {
         std::fs::remove_file(app.backups().join(&old.name))?;

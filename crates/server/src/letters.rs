@@ -62,7 +62,8 @@ impl Letter {
 
     pub fn approved(person: &Person) -> Self {
         let subject = pick(&person.lang, "Dein Konto ist bereit", "Your account is ready");
-        let text = pick(&person.lang, "Deine Anfrage wurde angenommen. Du kannst dich jetzt anmelden.", "Your request was accepted. You can sign in now.");
+        let text =
+            pick(&person.lang, "Deine Anfrage wurde angenommen. Du kannst dich jetzt anmelden.", "Your request was accepted. You can sign in now.");
         let button = pick(&person.lang, "Anmelden", "Sign in");
         Self { path: Some((button, "/login".into())), ..Self::new(&person.email, subject, text) }
     }
@@ -107,13 +108,16 @@ impl Letter {
     }
 
     pub fn html(&self, address: &str) -> String {
-        let mut body = format!("<h1 style=\"margin:0 0 12px;font-size:22px\">{}</h1><p style=\"margin:0\">{}</p>", safe(&self.subject), safe(&self.text));
+        let mut body =
+            format!("<h1 style=\"margin:0 0 12px;font-size:22px\">{}</h1><p style=\"margin:0\">{}</p>", safe(&self.subject), safe(&self.text));
         if let Some(code) = &self.code {
             body += &format!("<p style=\"margin:24px 0 0;font-size:28px;font-weight:650;letter-spacing:2px\">{}</p>", safe(code));
         }
         if let Some((button, path)) = self.path.as_ref().filter(|_| !address.is_empty()) {
-            let style = "display:inline-block;background:#c94817;color:#fff;font-weight:600;padding:12px 20px;border-radius:10px;text-decoration:none";
-            body += &format!("<p style=\"margin:24px 0 0\"><a href=\"{}\" style=\"{style}\">{}</a></p>", safe(&format!("{address}{path}")), safe(button));
+            let style =
+                "display:inline-block;background:#c94817;color:#fff;font-weight:600;padding:12px 20px;border-radius:10px;text-decoration:none";
+            body +=
+                &format!("<p style=\"margin:24px 0 0\"><a href=\"{}\" style=\"{style}\">{}</a></p>", safe(&format!("{address}{path}")), safe(button));
         }
         let style = "max-width:520px;margin:0 auto;padding:32px 24px;font:16px/1.6 system-ui,sans-serif;color:#17181b";
         format!("<!DOCTYPE html><html><body style=\"margin:0;background:#fff\"><div style=\"{style}\">{body}</div></body></html>")

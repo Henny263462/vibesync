@@ -5,7 +5,7 @@ use crate::rules::{load, rules, save};
 use crate::shared::App;
 use crate::who::hash;
 use rusqlite::{Connection, OptionalExtension, Row};
-use vibesync_keys::{Bytes, Locks};
+use vibesync_keys::{Bytes, Locks, fresh_id};
 use vibesync_talk::Fault;
 use vibesync_talk::account::{Me, State};
 
@@ -117,10 +117,20 @@ pub fn limit(db: &Connection, id: i64) -> Result<u64> {
     Ok(own.unwrap_or(rules(db)?.limit))
 }
 
+pub fn renew(db: &Connection) -> Result<String> {
+    let life = fresh_id()?;
+    save(db, "life", &life)?;
+    Ok(life)
+}
+
 pub fn me(db: &Connection, id: i64) -> Result<Me> {
     let person = by_id(db, id)?;
     let admin = db.query_row("SELECT admin FROM users WHERE id = ?1", [id], |row| row.get(0))?;
-    Ok(Me { id, email: person.email, name: person.name, public: person.public, admin, used: used(db, id)?, limit: limit(db, id)? })
+    let life = match load(db, "life")? {
+        Some(life) => life,
+        None => renew(db)?,
+    };
+    Ok(Me { life, id, email: person.email, name: person.name, public: person.public, admin, used: used(db, id)?, limit: limit(db, id)? })
 }
 
 pub fn is_empty(db: &Connection) -> Result<bool> {

@@ -78,6 +78,8 @@ pub struct Me {
     pub admin: bool,
     pub used: u64,
     pub limit: u64,
+    #[serde(default)]
+    pub life: String,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

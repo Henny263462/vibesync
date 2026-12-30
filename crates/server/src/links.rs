@@ -20,8 +20,7 @@ pub async fn list(State(app): State<App>, who: Who, Path(space): Path<String>) -
     let list = app.db.run(move |db| {
         may(db, &space, who.user, Role::Owner)?;
         let mut seek = db.prepare("SELECT id, role, uses, ends FROM links WHERE space = ?1 AND ends > ?2 ORDER BY ends")?;
-        let row =
-            |row: &rusqlite::Row| Ok(Shared { id: row.get(0)?, role: role(&row.get::<_, String>(1)?), uses: row.get(2)?, ends: row.get(3)? });
+        let row = |row: &rusqlite::Row| Ok(Shared { id: row.get(0)?, role: role(&row.get::<_, String>(1)?), uses: row.get(2)?, ends: row.get(3)? });
         Ok(seek.query_map((space, now()), row)?.collect::<rusqlite::Result<_>>()?)
     });
     list.await.map(Json)
@@ -75,9 +74,8 @@ pub async fn knock(State(app): State<App>, who: Who, Input(knock): Input<Knock>)
         let Some(ring) = &knock.ring else { return Ok((offer, Vec::new())) };
         need(fits(ring), Fault::Bad)?;
         let sql = "INSERT INTO members VALUES (?1, ?2, ?3, ?4, 1) ON CONFLICT DO UPDATE SET accepted = 1";
-        let own: Option<bool> = db
-            .query_row("SELECT accepted FROM members WHERE space = ?1 AND user = ?2", (&offer.space, who.user), |row| row.get(0))
-            .optional()?;
+        let own: Option<bool> =
+            db.query_row("SELECT accepted FROM members WHERE space = ?1 AND user = ?2", (&offer.space, who.user), |row| row.get(0)).optional()?;
         db.execute(sql, (&offer.space, who.user, role_name(offer.role), &ring.0))?;
         if own != Some(true) {
             db.execute("UPDATE links SET uses = uses - 1 WHERE id = ?1", [&knock.id])?;

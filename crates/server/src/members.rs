@@ -100,12 +100,7 @@ pub async fn leave(State(app): State<App>, who: Who, Path(space): Path<String>) 
     Ok(())
 }
 
-pub async fn set_role(
-    State(app): State<App>,
-    who: Who,
-    Path((space, user)): Path<(String, i64)>,
-    Input(new): Input<SetRole>,
-) -> Result<()> {
+pub async fn set_role(State(app): State<App>, who: Who, Path((space, user)): Path<(String, i64)>, Input(new): Input<SetRole>) -> Result<()> {
     need(new.role != Role::Owner, Fault::Bad)?;
     let users = app.db.run(move |db| {
         may(db, &space, who.user, Role::Owner)?;

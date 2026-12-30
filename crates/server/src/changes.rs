@@ -120,7 +120,9 @@ pub async fn fold(
         let old: u64 = db.query_row(sql, (&id, &fold.doc, fold.upto), |row| row.get(0))?;
         db.execute("DELETE FROM changes WHERE space = ?1 AND doc = ?2 AND seq <= ?3", (&id, &fold.doc, fold.upto))?;
         db.execute("UPDATE spaces SET size = MAX(size - ?1, 0) WHERE id = ?2", (old, &id))?;
-        room(db, &id, fold.data.len())?;
+        if fold.data.len() as u64 > old {
+            room(db, &id, fold.data.len())?;
+        }
         let change = append(db, &id, &fold.doc, fold.epoch, fold.data)?;
         let pushed = Pushed { prev, head: change.seq, weights: Vec::new() };
         Ok((pushed, change, members::ids(db, &id)?))
