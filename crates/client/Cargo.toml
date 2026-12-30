@@ -32,4 +32,5 @@ rusqlite = { version = "0.44", features = ["bundled"] }
 serde_json = "1.0.157"
 tempfile = "3.27.0"
 tokio = { version = "1.55.1", features = ["full"] }
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 vibesync-server = { path = "../server" }

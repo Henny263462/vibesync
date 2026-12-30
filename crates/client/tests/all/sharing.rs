@@ -13,6 +13,7 @@ async fn a_removed_person_gets_nothing_new() {
     cem.join(&link).await.unwrap();
     anna.doc(&space, "page").unwrap().set_text("text", "alle").unwrap();
     see(&ben, &space, "page", |text| text == "alle").await;
+    see(&cem, &space, "page", |text| text == "alle").await;
     let old = ben.doc(&space, "page").unwrap();
     anna.remove_member(&space, ben.me().unwrap().id).await.unwrap();
     until(|| async { ben.spaces().is_empty() }).await;

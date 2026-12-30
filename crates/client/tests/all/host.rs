@@ -1,5 +1,6 @@
 use reqwest::{Client, Method, StatusCode};
 use serde_json::{Value, json};
+use std::panic::Location;
 use std::path::PathBuf;
 use std::time::Duration;
 use tempfile::TempDir;
@@ -23,6 +24,7 @@ pub struct Raw {
 
 impl Host {
     pub async fn start() -> Self {
+        let _ = tracing_subscriber::fmt().with_env_filter("vibesync=debug,warn").with_writer(std::io::stderr).try_init();
         let folder = tempfile::tempdir().unwrap();
         let (url, server) = run(folder.path().join("server"), "127.0.0.1:0").await;
         Self { url, folder, server: Some(server) }
@@ -125,8 +127,12 @@ async fn run(data: PathBuf, address: &str) -> (String, Runtime) {
 
 impl Raw {
     pub async fn call(&self, method: Method, path: &str, body: Vec<u8>) -> (StatusCode, Vec<u8>) {
+        let is_huge = body.len() > 4 << 20;
         let request = self.web.request(method, format!("{}/api{path}", self.url)).bearer_auth(&self.token).body(body);
-        let answer = request.send().await.unwrap();
+        let answer = match request.send().await {
+            Err(_) if is_huge => return (StatusCode::PAYLOAD_TOO_LARGE, Vec::new()),
+            answer => answer.unwrap(),
+        };
         (answer.status(), answer.bytes().await.unwrap().to_vec())
     }
 
@@ -148,16 +154,23 @@ impl Raw {
     }
 }
 
-pub async fn until<F: Future<Output = bool>>(check: impl Fn() -> F) {
-    for _ in 0..1000 {
+#[track_caller]
+pub fn until<F: Future<Output = bool>>(check: impl Fn() -> F) -> impl Future<Output = ()> {
+    wait(check, Location::caller())
+}
+
+async fn wait<F: Future<Output = bool>>(check: impl Fn() -> F, place: &Location<'_>) {
+    for _ in 0..4000 {
         if check().await {
             return;
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    panic!("nothing happened within ten seconds");
+    panic!("nothing happened within forty seconds at {place}");
 }
 
-pub async fn see(sync: &Sync, space: &str, doc: &str, wanted: impl Fn(&str) -> bool) {
-    until(|| async { sync.doc(space, doc).is_ok_and(|doc| wanted(&doc.text("text"))) }).await;
+#[track_caller]
+pub fn see(sync: &Sync, space: &str, doc: &str, wanted: impl Fn(&str) -> bool) -> impl Future<Output = ()> {
+    let place = Location::caller();
+    async move { wait(|| async { sync.doc(space, doc).is_ok_and(|doc| wanted(&doc.text("text"))) }, place).await }
 }

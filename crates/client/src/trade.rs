@@ -31,6 +31,7 @@ impl Trade<'_> {
     }
 
     pub async fn refresh(&self) -> Result<()> {
+        let _order = self.login.order.lock().await;
         let list: Vec<Space> = self.login.api.get("/spaces").await?;
         let before = self.shape();
         for space in self.login.learn(list)? {
