@@ -8,6 +8,7 @@ import { roles, size, t } from "./text.js";
 
 const kinds = {
   "vibenote/notebook": t("Notizbuch in VibeNote", "Notebook in VibeNote"),
+  "vibenote/own": t("Persönliches in VibeNote", "Personal data in VibeNote"),
   "vibetasks/list": t("Liste in VibeTasks", "List in VibeTasks"),
   "vibetasks/book": t("Aufgaben in VibeTasks", "Tasks in VibeTasks"),
 };

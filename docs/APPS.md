@@ -48,7 +48,7 @@ let link = sync.share_link(&space, Role::Editor, 1, 7).await?;
 let space = sync.join(&link).await?;
 ```
 
-`sync.spaces()` lists all spaces of all apps. Only take those with your own `kind` and with `accepted`. Those without `accepted` are invitations: show who sends them and call `accept_space` or `leave_space`. The kinds are `vibenote/notebook`, `vibetasks/book` for what is private and `vibetasks/list` for a shared list. The web page knows these names, a new one needs an entry in `kindName`.
+`sync.spaces()` lists all spaces of all apps. Only take those with your own `kind` and with `accepted`. Those without `accepted` are invitations: show who sends them and call `accept_space` or `leave_space`. The kinds are `vibenote/notebook` and `vibetasks/list` for what can be shared, and `vibenote/own` and `vibetasks/book` for what belongs only to the user, such as the progress of flashcards. The web page knows these names, a new one needs an entry in `kindName`.
 
 For inviting by address use `find_person` and `add_member`. Show `contact.fingerprint` somewhere in case people want to compare it. For the rest there are `members`, `set_role`, `remove_member`, `links`, `cut_link`, `rename_space`, `remove_space` and `leave_space`.
 
