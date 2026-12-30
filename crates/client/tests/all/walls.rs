@@ -1,12 +1,17 @@
 use crate::host::{Host, see, until};
 use reqwest::Method;
 use serde_json::json;
+use sha2::{Digest, Sha256};
 use vibesync::{Event, Role, Trouble};
 use vibesync_talk::change::{Draft, Fold, Push};
 use vibesync_talk::{Bytes, pack};
 
 fn push(doc: &str, epoch: u32) -> Vec<u8> {
     pack(&Push { drafts: vec![Draft { doc: doc.into(), epoch, data: Bytes(vec![1; 50]) }] })
+}
+
+fn name(data: &[u8]) -> String {
+    Sha256::digest(data)[..16].iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -92,4 +97,24 @@ async fn the_limit_holds_and_garbage_does_not_stop_anyone() {
     raw.post(&format!("/admin/users/{id}"), json!({ "limit": null })).await;
     anna.doc(&space, "page").unwrap().set_text("text", "kurz").unwrap();
     until(|| async { anna.is_sent() }).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn many_uploads_at_once_stay_within_the_limit() {
+    let host = Host::start().await;
+    let (anna, _) = host.person("anna").await;
+    let space = anna.make_space("Heft", "x").await.unwrap();
+    let raw = host.raw("anna").await;
+    raw.post(&format!("/admin/users/{}", anna.me().unwrap().id), json!({ "limit": 5 << 20 })).await;
+    let upload = async |at: u8| {
+        let data = vec![at; 1 << 20];
+        let blob = name(&data);
+        raw.call(Method::PUT, &format!("/spaces/{space}/blobs/{blob}"), data).await.0.as_u16()
+    };
+    let all = futures_util::future::join_all((0..30).map(upload)).await;
+    assert_eq!((all.iter().filter(|status| **status == 200).count(), all.iter().filter(|status| **status == 507).count()), (4, 26), "{all:?}");
+    let files = std::fs::read_dir(host.data().join("blobs").join(&space)).unwrap().count();
+    assert_eq!(files, 4);
+    let used: i64 = host.db().query_row("SELECT size FROM spaces", [], |row| row.get(0)).unwrap();
+    assert_eq!(used, 4 << 20);
 }

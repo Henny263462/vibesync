@@ -3,6 +3,7 @@ use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 use vibesync::loro::{LoroDoc, LoroResult, LoroValue};
 
+const DEEPEST: usize = 120;
 const NAMES: [&str; 2] = ["id", "dir"];
 
 #[derive(Default)]
@@ -132,10 +133,11 @@ impl Tree {
 
 pub fn render(loro: &LoroDoc) -> Vec<u8> {
     let mut root = Tree::default();
-    for (at, value) in fields(loro) {
+    let fits = |at: &str| at.bytes().filter(|byte| *byte == b'/').count() <= DEEPEST;
+    for (at, value) in fields(loro).into_iter().filter(|(at, _)| fits(at)) {
         root.at(&at).value = Some(value);
     }
-    for (at, name) in lists(loro) {
+    for (at, name) in lists(loro).into_iter().filter(|(at, _)| fits(at)) {
         root.at(&at).list = Some((name, list::read(&order(loro, &at))));
     }
     let mut out = serde_json::to_vec_pretty(&root.build()).unwrap_or_default();
@@ -163,6 +165,15 @@ mod tests {
         let next = json!({ "order": [], "pages": [{ "dir": "A/b.md", "level": 2 }], "empty": { "x": 1 }, "n": [3] });
         apply(&loro, next.clone(), false).unwrap();
         assert_eq!(shown(&loro), next);
+    }
+
+    #[test]
+    fn a_bottomless_path_is_left_out() {
+        let loro = LoroDoc::new();
+        apply(&loro, json!({ "a": 1 }), false).unwrap();
+        loro.get_map("fields").insert(&"/x".repeat(100_000), 1).unwrap();
+        loro.get_map("lists").insert(&"/y".repeat(100_000), "id").unwrap();
+        assert_eq!(shown(&loro), json!({ "a": 1 }));
     }
 
     #[test]

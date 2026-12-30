@@ -17,12 +17,18 @@ fn is_fine(name: &str) -> bool {
     !name.is_empty() && !name.contains(odd) && !name.ends_with(['.', ' ']) && !numbered && !DEVICES.contains(&stem.as_str())
 }
 
+fn is_short(name: &str) -> bool {
+    let (stem, ending) = name.split_once('.').unwrap_or((name, ""));
+    let digits = stem.rsplit_once('~').is_some_and(|(_, last)| !last.is_empty() && last.bytes().all(|byte| byte.is_ascii_digit()));
+    digits && stem.chars().count() <= 8 && ending.chars().count() <= 3
+}
+
 pub fn is_hidden(name: &str) -> bool {
     name.starts_with('.') || name.starts_with("~$") || IGNORED.contains(&name.to_lowercase().as_str())
 }
 
 pub fn is_safe(path: &str) -> bool {
-    path.chars().count() <= LONGEST && path.split('/').all(|name| is_fine(name) && !is_hidden(name))
+    path.chars().count() <= LONGEST && path.split('/').all(|name| is_fine(name) && !is_hidden(name) && !is_short(name))
 }
 
 pub fn conflict(path: &str, word: &str, is_taken: impl Fn(&str) -> bool) -> String {
@@ -59,7 +65,7 @@ mod tests {
 
     #[test]
     fn keeps_dangerous_names_out() {
-        for path in ["Maths/Curves.md", "Übung 1/a b.md", "com/x.md", "a.b.c", "Content/x"] {
+        for path in ["Maths/Curves.md", "Übung 1/a b.md", "com/x.md", "a.b.c", "Content/x", "a~b.md", "about ~10 things.md"] {
             assert!(is_safe(path), "{path}");
         }
         let bad = [
@@ -81,7 +87,8 @@ mod tests {
             "x ",
             "a/ /b",
         ];
-        for path in bad.iter().chain(&["LPT9", "~$x.docx", "a/\u{202e}gpj.exe", "a\nb", "COM².md"]) {
+        for path in bad.iter().chain(&["LPT9", "~$x.docx", "a/\u{202e}gpj.exe", "a\nb", "COM².md", "GIT~1/hooks/x", "a/VIBENO~1/x", "LONGN~12.MD"])
+        {
             assert!(!is_safe(path), "{path:?}");
         }
         assert!(!is_safe(&"x".repeat(300)));

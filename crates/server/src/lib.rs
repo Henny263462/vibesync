@@ -13,6 +13,7 @@ mod hub;
 mod letters;
 mod links;
 mod live;
+mod load;
 mod mail;
 mod me;
 mod members;
@@ -36,6 +37,7 @@ use tokio::net::TcpListener;
 pub async fn serve(listener: TcpListener, config: Config) -> Result<()> {
     let app = App::open(config)?;
     people::announce(&app).await?;
+    blobs::tidy(&app);
     let chores = tokio::spawn(chores::run(app.clone()));
     let routes = routes::all(app).into_make_service_with_connect_info::<SocketAddr>();
     axum::serve(listener, routes).with_graceful_shutdown(stop()).await?;

@@ -38,6 +38,13 @@ impl Host {
         self.server = Some(run(self.data(), &address).await.1);
     }
 
+    pub fn restore(&self, backup: &str) {
+        for tail in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(self.data().join(format!("vibesync.db{tail}")));
+        }
+        std::fs::copy(self.data().join("backups").join(backup), self.data().join("vibesync.db")).unwrap();
+    }
+
     pub fn data(&self) -> PathBuf {
         self.folder.path().join("server")
     }

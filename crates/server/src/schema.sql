@@ -58,6 +58,8 @@ CREATE TABLE members (
   user INTEGER NOT NULL REFERENCES users ON DELETE CASCADE,
   role TEXT NOT NULL,
   ring BLOB NOT NULL,
+  giver INTEGER NOT NULL,
+  vouch BLOB NOT NULL,
   accepted INTEGER NOT NULL,
   PRIMARY KEY (space, user)
 ) STRICT;
@@ -89,6 +91,7 @@ CREATE TABLE blobs (
   id TEXT NOT NULL,
   size INTEGER NOT NULL,
   made INTEGER NOT NULL,
+  ready INTEGER NOT NULL DEFAULT 0,
   gone INTEGER,
   PRIMARY KEY (space, id)
 ) STRICT;

@@ -109,7 +109,10 @@ pub fn relock(db: &Connection, id: i64, locks: &Locks) -> Result<()> {
 }
 
 pub fn used(db: &Connection, id: i64) -> Result<u64> {
-    Ok(db.query_row("SELECT COALESCE(SUM(size), 0) FROM spaces WHERE owner = ?1", [id], |row| row.get(0))?)
+    let sql = "SELECT (SELECT COALESCE(SUM(size), 0) FROM spaces WHERE owner = ?1)
+        + (SELECT COALESCE(SUM(LENGTH(m.ring)), 0) FROM members m JOIN spaces s ON s.id = m.space WHERE s.owner = ?1)
+        + (SELECT COALESCE(SUM(LENGTH(l.pack)), 0) FROM links l JOIN spaces s ON s.id = l.space WHERE s.owner = ?1)";
+    Ok(db.query_row(sql, [id], |row| row.get(0))?)
 }
 
 pub fn limit(db: &Connection, id: i64) -> Result<u64> {

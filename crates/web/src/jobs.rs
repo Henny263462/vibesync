@@ -1,7 +1,7 @@
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
-use vibesync_keys::{Bytes, Error, Kdf, Link, Person, Rescue, Result, Ring, Stretched, create, fingerprint, relock, rescue, stretch, unlock};
+use vibesync_keys::{Bytes, Error, Grant, Kdf, Link, Person, Rescue, Result, Stretched, create, fingerprint, relock, rescue, stretch, unlock};
 use vibesync_talk::space::Label;
 
 #[derive(Default)]
@@ -16,6 +16,7 @@ pub struct Place {
     space: String,
     epoch: u32,
     ring: Bytes,
+    by: Bytes,
     label: Bytes,
 }
 
@@ -35,7 +36,7 @@ pub enum Job {
     Name { place: Place },
     Share { place: Place, public: Bytes },
     Link { place: Place },
-    Rotate { place: Place, people: Vec<(i64, Bytes)> },
+    Rotate { place: Place, people: Vec<(i64, Bytes, Bytes)> },
     Knock { code: String },
     Join { code: String, space: String, epoch: u32, pack: Bytes, label: Bytes },
 }
@@ -45,10 +46,10 @@ impl Desk {
         self.person.as_ref().ok_or(Error::Locked)
     }
 
-    fn open(&self, place: &Place) -> Result<(Ring, Label)> {
-        let ring = Ring::from_person(self.person()?, &place.space, &place.ring)?;
-        let label = Label::open(&ring, place.epoch, &place.space, &place.label)?;
-        Ok((ring, label))
+    fn open(&self, place: &Place) -> Result<(Grant, Label)> {
+        let grant = Grant::open(self.person()?, &place.by, &place.space, &place.ring)?;
+        let label = Label::open(&grant.ring, place.epoch, &place.space, &place.label)?;
+        if grant.ring.epoch() == place.epoch { Ok((grant, label)) } else { Err(Error::Locked) }
     }
 
     fn work(&mut self, job: Job) -> Result<Value> {
@@ -94,26 +95,33 @@ impl Desk {
             }
             Job::Print { public } => json!({ "print": fingerprint(&public) }),
             Job::Name { place } => json!(self.open(&place)?.1),
-            Job::Share { place, public } => json!({ "ring": self.open(&place)?.0.for_person(&public, &place.space)? }),
+            Job::Share { place, public } => json!({ "seat": self.open(&place)?.0.seat(self.person()?, &public, &place.space)? }),
             Job::Link { place } => {
-                let (ring, link) = (self.open(&place)?.0, Link::fresh()?);
-                json!({ "id": link.id, "code": link.code(), "proof": link.proof(), "pack": link.lock(&place.space, &ring)? })
+                let (grant, link) = (self.open(&place)?.0, Link::fresh()?);
+                json!({ "id": link.id, "code": link.code(), "proof": link.proof(), "pack": link.lock(&place.space, &grant)? })
             }
             Job::Rotate { place, people } => {
-                let (ring, label) = self.open(&place)?;
-                let ring = ring.grown()?;
-                let seal = |(id, public): (i64, Bytes)| Ok((id, ring.for_person(&public, &place.space)?));
-                let rings = people.into_iter().map(seal).collect::<Result<BTreeMap<_, _>>>()?;
-                json!({ "epoch": ring.epoch(), "rings": rings, "label": label.seal(&ring, &place.space)? })
+                let (grant, label) = self.open(&place)?;
+                let (next, own) = (grant.grown()?, self.person()?);
+                let (mut seats, mut strangers) = (BTreeMap::new(), Vec::new());
+                for (id, public, vouch) in people {
+                    if public == own.public() || grant.knows(place.epoch, &place.space, &public, &vouch) {
+                        seats.insert(id, next.seat(own, &public, &place.space)?);
+                    } else {
+                        strangers.push(id);
+                    }
+                }
+                let label = label.seal(&next.ring, &place.space)?;
+                json!({ "was": place.epoch, "epoch": next.ring.epoch(), "seats": seats, "remove": strangers, "label": label })
             }
             Job::Knock { code } => {
                 let link = Link::parse(&code)?;
                 json!({ "id": link.id, "proof": link.proof() })
             }
             Job::Join { code, space, epoch, pack, label } => {
-                let ring = Link::parse(&code)?.unlock(&space, &pack)?;
-                let label = Label::open(&ring, epoch, &space, &label)?;
-                json!({ "ring": ring.for_person(&self.person()?.public(), &space)?, "name": label.name, "kind": label.kind })
+                let grant = Link::parse(&code)?.unlock(&space, &pack)?;
+                let label = Label::open(&grant.ring, epoch, &space, &label)?;
+                json!({ "seat": grant.seat(self.person()?, &self.person()?.public(), &space)?, "name": label.name, "kind": label.kind })
             }
         })
     }

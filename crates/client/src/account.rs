@@ -46,9 +46,15 @@ impl Sync {
         .await
     }
 
-    pub async fn confirm(&self, server: &str, email: &str, code: &str) -> Result<State> {
-        let (api, confirm) = (Api::new(server, None)?, Confirm { email: email.into(), code: code.into() });
-        self.run(async move { Ok(api.ask::<Registered>("/confirm", &confirm).await?.state) }).await
+    pub async fn confirm(&self, server: &str, email: &str, password: &str, code: &str) -> Result<State> {
+        let (api, email, password, code) = (Api::new(server, None)?, email.to_owned(), password.to_owned(), code.to_owned());
+        self.run(async move {
+            let kdf: Kdf = api.ask("/start", &Email { email: email.clone() }).await?;
+            let keys = blocking(move || stretch(&password, &kdf)).await?;
+            let confirm = Confirm { email, auth: Bytes(keys.auth.bytes().to_vec()), code };
+            Ok(api.ask::<Registered>("/confirm", &confirm).await?.state)
+        })
+        .await
     }
 
     pub async fn sign_in(&self, server: &str, email: &str, password: &str) -> Result<Me> {

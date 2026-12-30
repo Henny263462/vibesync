@@ -1,5 +1,5 @@
 use crate::seal::{open, seal};
-use crate::{Bytes, Error, Key, Person, Result};
+use crate::{Bytes, Error, Key, Result};
 use zeroize::Zeroizing;
 
 const ENTRY: usize = 36;
@@ -56,11 +56,7 @@ impl Ring {
         Ok(Self(keys))
     }
 
-    pub fn for_person(&self, public: &[u8], space: &str) -> Result<Bytes> {
-        Person::seal_to(public, &["ring", space], &self.pack()).map(Bytes)
-    }
-
-    pub fn from_person(person: &Person, space: &str, data: &[u8]) -> Result<Self> {
-        Self::unpack(&Zeroizing::new(person.open(&["ring", space], data)?))
+    pub fn contains(&self, old: &Self) -> bool {
+        old.0.iter().all(|entry| self.0.contains(entry))
     }
 }

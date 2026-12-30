@@ -11,6 +11,7 @@ pub enum Trouble {
     Full,
     Large,
     Unreadable,
+    Keys,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

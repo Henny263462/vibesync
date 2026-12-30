@@ -26,17 +26,16 @@ struct Sent {
 }
 
 impl Trade<'_> {
-    fn tell(&self, event: Event) {
+    pub fn tell(&self, event: Event) {
         let _ = self.events.send(event);
     }
 
     pub async fn refresh(&self) -> Result<()> {
         let list: Vec<Space> = self.login.api.get("/spaces").await?;
-        let saving = self.login.store.save()?;
-        saving.spaces(&list)?;
-        saving.commit()?;
         let before = self.shape();
-        self.login.learn(&list)?;
+        for space in self.login.learn(list)? {
+            self.tell(Event::Trouble { space, what: Trouble::Keys });
+        }
         if self.shape() != before {
             self.tell(Event::Spaces);
         }
@@ -53,6 +52,7 @@ impl Trade<'_> {
         let me: Me = self.login.api.get("/me").await?;
         self.refresh().await?;
         self.meet(&me.life)?;
+        self.mend().await?;
         self.login.set_me(me);
         let behind: Vec<(String, u64, u64)> = {
             let spaces = self.login.spaces();
@@ -70,37 +70,7 @@ impl Trade<'_> {
         self.push().await
     }
 
-    fn meet(&self, life: &str) -> Result<()> {
-        let old = self.login.store.life()?;
-        if old.as_deref() == Some(life) {
-            return Ok(());
-        }
-        if old.is_some() {
-            let spaces: Vec<String> = self.login.spaces().keys().cloned().collect();
-            for space in spaces {
-                self.start_over(&space)?;
-            }
-        }
-        let saving = self.login.store.save()?;
-        saving.life(life)?;
-        saving.commit()
-    }
-
-    fn start_over(&self, space: &str) -> Result<()> {
-        let docs = self.login.store.docs(space)?;
-        let mut spots = Vec::new();
-        for doc in docs {
-            self.login.cell(space, &doc)?.marks().known = VersionVector::default();
-            if self.login.may_edit(space) {
-                self.login.dirty().insert((space.into(), doc.clone()));
-            }
-            spots.push((space.to_owned(), doc));
-        }
-        self.login.persist(&spots)?;
-        self.set_last(space, 0)
-    }
-
-    fn set_last(&self, space: &str, last: u64) -> Result<()> {
+    pub fn set_last(&self, space: &str, last: u64) -> Result<()> {
         let saving = self.login.store.save()?;
         saving.mark(space, last)?;
         saving.commit()?;
@@ -117,8 +87,8 @@ impl Trade<'_> {
     pub async fn pull(&self, space: &str) -> Result<()> {
         while let Some(last) = self.last(space) {
             let pulled: Pulled = self.login.api.load(&format!("/spaces/{space}/changes?since={last}")).await?;
-            self.take(space, &pulled.changes, pulled.head).await?;
-            if !pulled.more {
+            let is_done = self.take(space, &pulled.changes, pulled.head).await?;
+            if !pulled.more || !is_done {
                 break;
             }
         }
@@ -130,22 +100,26 @@ impl Trade<'_> {
         if head <= last {
             Ok(())
         } else if prev == last {
-            self.take(space, changes, head).await
+            self.take(space, changes, head).await.map(drop)
         } else {
             self.pull(space).await
         }
     }
 
-    async fn take(&self, space: &str, changes: &[Change], head: u64) -> Result<()> {
+    async fn take(&self, space: &str, changes: &[Change], head: u64) -> Result<bool> {
         let newest = changes.iter().map(|change| change.epoch).max().unwrap_or(0);
         if self.login.ring(space)?.epoch() < newest {
             self.refresh().await?;
         }
         let ring = self.login.ring(space)?;
-        let mut touched = BTreeSet::new();
+        if ring.epoch() < newest {
+            self.tell(Event::Trouble { space: space.into(), what: Trouble::Keys });
+            return Ok(false);
+        }
+        let (mut touched, mut unread) = (BTreeSet::new(), BTreeSet::new());
         for change in changes {
             let Ok(data) = ring.open(change.epoch, &["change", space, &change.doc], &change.data) else {
-                self.tell(Event::Trouble { space: space.into(), what: Trouble::Unreadable });
+                unread.insert(change.doc.clone());
                 continue;
             };
             let cell = self.login.cell(space, &change.doc)?;
@@ -160,16 +134,22 @@ impl Trade<'_> {
                         touched.insert(change.doc.clone());
                     }
                 }
-                Err(_) => self.tell(Event::Trouble { space: space.into(), what: Trouble::Unreadable }),
+                Err(_) => drop(unread.insert(change.doc.clone())),
             }
         }
         let spots: Vec<Spot> = touched.iter().map(|doc| (space.to_owned(), doc.clone())).collect();
         self.login.persist(&spots)?;
+        if !unread.is_empty() {
+            self.tell(Event::Trouble { space: space.into(), what: Trouble::Unreadable });
+            let saving = self.login.store.save()?;
+            unread.iter().try_for_each(|doc| saving.unread(space, doc, true))?;
+            saving.commit()?;
+        }
         self.set_last(space, head)?;
         for doc in touched {
             self.tell(Event::Changed { space: space.into(), doc });
         }
-        Ok(())
+        Ok(true)
     }
 
     pub async fn push(&self) -> Result<()> {
@@ -184,7 +164,12 @@ impl Trade<'_> {
                 Err(Error::Refused(Fault::Epoch | Fault::Missing | Fault::Forbidden, _)) => {
                     self.refresh().await?;
                     if self.login.may_edit(&space) {
-                        self.push_space(&space).await?;
+                        match self.push_space(&space).await {
+                            Err(Error::Refused(Fault::Epoch | Fault::Missing | Fault::Forbidden, _)) => {
+                                self.tell(Event::Trouble { space, what: Trouble::Keys });
+                            }
+                            done => done?,
+                        }
                     }
                 }
                 Err(Error::Refused(Fault::Full, _)) => self.tell(Event::Trouble { space, what: Trouble::Full }),
@@ -267,6 +252,9 @@ impl Trade<'_> {
 
     async fn fold(&self, space: &str, doc: &str) -> Result<()> {
         self.pull(space).await?;
+        if self.login.store.is_unread(space, doc)? {
+            return Err(Error::Refused(Fault::Large, None));
+        }
         let (Some(last), ring) = (self.last(space), self.login.ring(space)?) else { return Ok(()) };
         let cell = self.login.cell(space, doc)?;
         let upto = cell.loro.oplog_vv();

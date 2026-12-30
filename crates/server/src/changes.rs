@@ -18,6 +18,7 @@ use vibesync_talk::{Fault, MOST_CHANGE};
 
 const PAGE: usize = 4 * 1024 * 1024;
 const FOLD_SPARE: usize = 16;
+const ROW: usize = 256;
 
 #[derive(Deserialize)]
 pub struct Since {
@@ -31,7 +32,7 @@ pub fn room(db: &Connection, space: &str, more: usize) -> Result<()> {
 
 fn append(db: &Connection, space: &str, doc: &str, epoch: u32, data: Bytes) -> Result<Change> {
     let sql = "UPDATE spaces SET head = head + 1, size = size + ?1 WHERE id = ?2 RETURNING head";
-    let seq: u64 = db.query_row(sql, (data.len(), space), |row| row.get(0))?;
+    let seq: u64 = db.query_row(sql, (data.len() + ROW, space), |row| row.get(0))?;
     db.execute("INSERT INTO changes VALUES (?1, ?2, ?3, ?4, ?5)", (space, seq, doc, epoch, &data.0))?;
     Ok(Change { seq, doc: doc.into(), epoch, data })
 }
@@ -61,7 +62,7 @@ pub async fn pull(State(app): State<App>, who: Who, Path(space): Path<String>, Q
                 break;
             }
             let change = Change { seq: row.get(0)?, doc: row.get(1)?, epoch: row.get(2)?, data: Bytes(row.get(3)?) };
-            size += change.data.len();
+            size += change.data.len() + ROW;
             changes.push(change);
         }
         let head = match changes.last() {
@@ -80,14 +81,17 @@ pub async fn push(
     headers: HeaderMap,
     Packed(push): Packed<Push>,
 ) -> Result<Packed<Pushed>> {
-    need(!push.drafts.is_empty() && push.drafts.len() <= 1000 && push.drafts.iter().all(|draft| is_id(&draft.doc)), Fault::Bad)?;
+    need(
+        !push.drafts.is_empty() && push.drafts.len() <= 1000 && push.drafts.iter().all(|draft| is_id(&draft.doc) && !draft.data.is_empty()),
+        Fault::Bad,
+    )?;
     need(push.drafts.iter().all(|draft| draft.data.len() <= MOST_CHANGE), Fault::Large)?;
     let id = space.clone();
     let done = app.db.run(move |db| {
         may(db, &id, who.user, Role::Editor)?;
         let epoch = epoch(db, &id)?;
         need(push.drafts.iter().all(|draft| draft.epoch == epoch), Fault::Epoch)?;
-        room(db, &id, push.drafts.iter().map(|draft| draft.data.len()).sum())?;
+        room(db, &id, push.drafts.iter().map(|draft| draft.data.len() + ROW).sum())?;
         let prev = head(db, &id)?;
         let docs: BTreeSet<String> = push.drafts.iter().map(|draft| draft.doc.clone()).collect();
         let changes: Vec<Change> =
@@ -108,7 +112,7 @@ pub async fn fold(
     headers: HeaderMap,
     Packed(fold): Packed<Fold>,
 ) -> Result<Packed<Pushed>> {
-    need(is_id(&fold.doc), Fault::Bad)?;
+    need(is_id(&fold.doc) && !fold.data.is_empty(), Fault::Bad)?;
     need(fold.data.len() <= FOLD_SPARE * MOST_CHANGE, Fault::Large)?;
     let id = space.clone();
     let done = app.db.run(move |db| {
@@ -116,12 +120,12 @@ pub async fn fold(
         need(epoch(db, &id)? == fold.epoch, Fault::Epoch)?;
         let prev = head(db, &id)?;
         need(fold.upto <= prev, Fault::Bad)?;
-        let sql = "SELECT COALESCE(SUM(LENGTH(data)), 0) FROM changes WHERE space = ?1 AND doc = ?2 AND seq <= ?3";
+        let sql = "SELECT COALESCE(SUM(LENGTH(data) + 256), 0) FROM changes WHERE space = ?1 AND doc = ?2 AND seq <= ?3";
         let old: u64 = db.query_row(sql, (&id, &fold.doc, fold.upto), |row| row.get(0))?;
         db.execute("DELETE FROM changes WHERE space = ?1 AND doc = ?2 AND seq <= ?3", (&id, &fold.doc, fold.upto))?;
         db.execute("UPDATE spaces SET size = MAX(size - ?1, 0) WHERE id = ?2", (old, &id))?;
-        if fold.data.len() as u64 > old {
-            room(db, &id, fold.data.len())?;
+        if (fold.data.len() + ROW) as u64 > old {
+            room(db, &id, fold.data.len() + ROW)?;
         }
         let change = append(db, &id, &fold.doc, fold.epoch, fold.data)?;
         let pushed = Pushed { prev, head: change.seq, weights: Vec::new() };

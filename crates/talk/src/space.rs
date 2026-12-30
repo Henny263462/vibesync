@@ -1,7 +1,7 @@
 use crate::Bytes;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use vibesync_keys::Ring;
+use vibesync_keys::{Ring, Seat};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -23,6 +23,7 @@ pub struct Space {
     pub role: Role,
     pub epoch: u32,
     pub ring: Bytes,
+    pub by: Bytes,
     pub label: Bytes,
     pub head: u64,
     pub size: u64,
@@ -34,7 +35,7 @@ pub struct Space {
 #[derive(Debug, Serialize, Deserialize)]
 pub struct NewSpace {
     pub id: String,
-    pub ring: Bytes,
+    pub seat: Seat,
     pub label: Bytes,
 }
 
@@ -52,6 +53,7 @@ pub struct Member {
     pub public: Bytes,
     pub role: Role,
     pub accepted: bool,
+    pub vouch: Bytes,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -66,7 +68,7 @@ pub struct Add {
     pub user: i64,
     pub role: Role,
     pub epoch: u32,
-    pub ring: Bytes,
+    pub seat: Seat,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -98,7 +100,7 @@ pub struct Knock {
     pub id: String,
     pub proof: Bytes,
     #[serde(default)]
-    pub ring: Option<Bytes>,
+    pub seat: Option<Seat>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -113,9 +115,10 @@ pub struct Offered {
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Rotate {
+    pub was: u32,
     pub epoch: u32,
-    pub remove: Option<i64>,
-    pub rings: BTreeMap<i64, Bytes>,
+    pub remove: Vec<i64>,
+    pub seats: BTreeMap<i64, Seat>,
     pub label: Bytes,
 }
 

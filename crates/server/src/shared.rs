@@ -2,6 +2,7 @@ use crate::config::Config;
 use crate::db::Db;
 use crate::gate::Gate;
 use crate::hub::Hub;
+use crate::load::Load;
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -12,6 +13,7 @@ pub struct Inner {
     pub db: Db,
     pub gate: Gate,
     pub hub: Hub,
+    pub load: Load,
     pub key: Key,
     pub web: reqwest::Client,
 }
@@ -48,7 +50,7 @@ impl App {
         let web = reqwest::Client::builder().timeout(std::time::Duration::from_secs(20)).build()?;
         let db = Db::open(&config.data.join("vibesync.db"))?;
         let key = key(&config.data.join("server.key"))?;
-        Ok(Self(Arc::new(Inner { db, key, web, gate: Gate::default(), hub: Hub::default(), config })))
+        Ok(Self(Arc::new(Inner { db, key, web, gate: Gate::default(), hub: Hub::default(), load: Load::default(), config })))
     }
 
     pub fn blobs(&self, space: &str) -> PathBuf {

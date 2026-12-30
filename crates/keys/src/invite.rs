@@ -1,5 +1,5 @@
 use crate::seal::{open, seal};
-use crate::{Bytes, Error, Key, Result, Ring, fresh_id, is_id};
+use crate::{Bytes, Error, Grant, Key, Result, fresh_id, is_id};
 use zeroize::Zeroizing;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -35,11 +35,11 @@ impl Link {
         Key::derive(self.secret.bytes(), self.id.as_bytes(), "vibesync/link/wrap")
     }
 
-    pub fn lock(&self, space: &str, ring: &Ring) -> Result<Bytes> {
-        seal(&self.wrap(), &["link", space], &ring.pack()).map(Bytes)
+    pub fn lock(&self, space: &str, grant: &Grant) -> Result<Bytes> {
+        seal(&self.wrap(), &["link", space], &grant.pack()).map(Bytes)
     }
 
-    pub fn unlock(&self, space: &str, data: &[u8]) -> Result<Ring> {
-        Ring::unpack(&Zeroizing::new(open(&self.wrap(), &["link", space], data)?))
+    pub fn unlock(&self, space: &str, data: &[u8]) -> Result<Grant> {
+        Grant::unpack(&Zeroizing::new(open(&self.wrap(), &["link", space], data)?))
     }
 }

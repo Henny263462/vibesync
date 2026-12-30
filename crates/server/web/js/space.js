@@ -12,10 +12,10 @@ async function rotate(space, member) {
   for (let left = 3; left > 0; left--) {
     const now = (await get("/spaces")).find((own) => own.id === space.id);
     const rest = (await get(`/spaces/${space.id}/members`)).filter((own) => own.id !== member.id);
-    const people = rest.map((own) => [own.id, own.public]);
+    const people = rest.map((own) => [own.id, own.public, own.vouch]);
     const next = await keys("rotate", { place: place(now), people });
     try {
-      return await post(`/spaces/${space.id}/rotate`, { ...next, remove: member.id });
+      return await post(`/spaces/${space.id}/rotate`, { ...next, remove: [...next.remove, member.id] });
     } catch (error) {
       if (error.fault !== "epoch" || left === 1) throw error;
     }
@@ -58,8 +58,8 @@ function invite(space, draw) {
       if (error.fault === "missing") throw t("Zu dieser Adresse gibt es hier kein Konto. Schick stattdessen einen Link.", "There is no account for this address here. Send a link instead.");
       throw error;
     });
-    const { ring } = await keys("share", { place: place(space), public: found.public });
-    await post(`/spaces/${space.id}/members`, { user: found.id, role, epoch: space.epoch, ring });
+    const { seat } = await keys("share", { place: place(space), public: found.public });
+    await post(`/spaces/${space.id}/members`, { user: found.id, role, epoch: space.epoch, seat });
     box.close();
     await draw();
   };

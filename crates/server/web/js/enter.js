@@ -1,7 +1,7 @@
 import { post } from "./api.js";
 import { copy, field, form, h, button, check, save, say } from "./dom.js";
 import { keys } from "./keys.js";
-import { isStrong, signIn, state, weak } from "./session.js";
+import { isStrong, signIn, state, stretched, weak } from "./session.js";
 import { gate, go, link, more } from "./shell.js";
 import { lang, t } from "./text.js";
 
@@ -71,7 +71,7 @@ function finish(account) {
 
 function confirm(account) {
   const send = async ({ code }) => {
-    const done = await post("/confirm", { email: account.email, code });
+    const done = await post("/confirm", { email: account.email, auth: await stretched(account.email, account.password), code });
     await finish({ ...account, state: done.state });
   };
   const again = async () => {

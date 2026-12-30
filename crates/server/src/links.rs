@@ -1,9 +1,10 @@
+use crate::changes::room;
 use crate::db::now;
 use crate::fault::{Fail, Result, need};
 use crate::members;
 use crate::packed::Input;
 use crate::shared::App;
-use crate::spaces::{epoch, fits, may, role, role_name};
+use crate::spaces::{epoch, fits, may, role, role_name, take_seat};
 use crate::who::{Who, hash};
 use axum::Json;
 use axum::extract::{Path, State};
@@ -34,6 +35,7 @@ pub async fn make(State(app): State<App>, who: Who, Path(space): Path<String>, I
         need(epoch(db, &space)? == new.epoch, Fault::Epoch)?;
         let count: u32 = db.query_row("SELECT COUNT(*) FROM links WHERE space = ?1", [&space], |row| row.get(0))?;
         need(count < MOST, Fault::Full)?;
+        room(db, &space, new.pack.len())?;
         let ends = now() + i64::from(new.days) * 86400;
         let row = (&new.id, &space, hash(&new.proof), role_name(new.role), &new.pack.0, new.uses, ends);
         db.execute("INSERT INTO links VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)", row)?;
@@ -71,12 +73,16 @@ pub async fn knock(State(app): State<App>, who: Who, Input(knock): Input<Knock>)
     app.gate.pass("knock", &who.user.to_string(), 30, TEN)?;
     let done = app.db.run(move |db| {
         let offer = offered(db, &knock)?;
-        let Some(ring) = &knock.ring else { return Ok((offer, Vec::new())) };
-        need(fits(ring), Fault::Bad)?;
-        let sql = "INSERT INTO members VALUES (?1, ?2, ?3, ?4, 1) ON CONFLICT DO UPDATE SET accepted = 1";
+        let Some(seat) = &knock.seat else { return Ok((offer, Vec::new())) };
+        need(fits(seat), Fault::Bad)?;
         let own: Option<bool> =
             db.query_row("SELECT accepted FROM members WHERE space = ?1 AND user = ?2", (&offer.space, who.user), |row| row.get(0)).optional()?;
-        db.execute(sql, (&offer.space, who.user, role_name(offer.role), &ring.0))?;
+        if own.is_none() {
+            need(members::everyone(db, &offer.space)?.len() < members::MOST, Fault::Full)?;
+            room(db, &offer.space, seat.ring.len())?;
+            take_seat(db, &offer.space, who.user, offer.role, who.user, seat)?;
+        }
+        db.execute("UPDATE members SET accepted = 1 WHERE space = ?1 AND user = ?2", (&offer.space, who.user))?;
         if own != Some(true) {
             db.execute("UPDATE links SET uses = uses - 1 WHERE id = ?1", [&knock.id])?;
             db.execute("DELETE FROM links WHERE uses < 1", [])?;

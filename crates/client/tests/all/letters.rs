@@ -69,9 +69,15 @@ async fn letters_confirm_invite_and_prove() {
     assert_eq!(ben.sign_up(english(&host, "ben")).await.unwrap().state, AccountState::Confirm);
     let first = ben.sign_in(&host.url, "ben@example.com", PASSWORD).await;
     assert_eq!(first.unwrap_err().fault(), Some(Fault::State));
+    letter(&letters, "ben@example.com", "Confirm").await;
+    let (eve, _) = host.device("eve");
+    eve.sign_up(SignUp { password: "Passwort von Eve".into(), ..english(&host, "ben") }).await.unwrap();
+    let stolen = code(&letter(&letters, "ben@example.com", "Confirm").await);
+    assert_eq!(ben.confirm(&host.url, "ben@example.com", PASSWORD, &stolen).await.unwrap_err().fault(), Some(Fault::Code));
+    ben.sign_up(english(&host, "ben")).await.unwrap();
     let mail = code(&letter(&letters, "ben@example.com", "Confirm").await);
-    assert_eq!(ben.confirm(&host.url, "ben@example.com", "AAAA-AAAA").await.unwrap_err().fault(), Some(Fault::Code));
-    assert_eq!(ben.confirm(&host.url, "ben@example.com", &mail.to_lowercase()).await.unwrap(), AccountState::Active);
+    assert_eq!(ben.confirm(&host.url, "ben@example.com", PASSWORD, "AAAA-AAAA").await.unwrap_err().fault(), Some(Fault::Code));
+    assert_eq!(ben.confirm(&host.url, "ben@example.com", PASSWORD, &mail.to_lowercase()).await.unwrap(), AccountState::Active);
     ben.sign_in(&host.url, "ben@example.com", PASSWORD).await.unwrap();
     assert_eq!(ben.sign_up(english(&host, "ben")).await.unwrap().state, AccountState::Confirm);
     letter(&letters, "ben@example.com", "You already").await;
@@ -85,6 +91,11 @@ async fn letters_confirm_invite_and_prove() {
     ben.change_password(Known::Mail(mail), "ein anderes Passwort").await.unwrap();
     raw.post("/admin/tickets", json!({ "email": "cem@example.com", "uses": 1, "days": 1 })).await;
     assert!(letter(&letters, "cem@example.com", "Einladung").await.contains("https://sync.example.com/register#"));
+    raw.post("/admin/rules", json!({ "name": "T", "entry": "invite", "confirm": true, "limit": 1 << 20, "address": "https://sync.example.com" }))
+        .await;
+    for name in ["ben", "nobody"] {
+        assert_eq!(eve.sign_up(english(&host, name)).await.err().and_then(|error| error.fault()), Some(Fault::Code));
+    }
     raw.post("/admin/post", json!({ "way": "smtp", "from": "Sync <sync@example.com>", "host": "127.0.0.1", "port": 1, "safety": "none" })).await;
     assert_eq!(raw.send("/admin/post/test", json!({})).await.1["error"], "mail");
 }

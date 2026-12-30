@@ -5,6 +5,9 @@ use crate::names::{assign, is_safe, lower};
 use crate::pass::{Entry, Note, Pass, Why, spot};
 use crate::{Error, Result};
 use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
+
+const AGAIN: Duration = Duration::from_secs(600);
 
 impl Pass<'_> {
     pub async fn hand_out(&mut self) -> Result<()> {
@@ -18,10 +21,19 @@ impl Pass<'_> {
                 continue;
             }
             let entry = self.entries[id].clone();
+            let is_known = |(hash, when): &(String, Instant)| when.elapsed() < AGAIN && entry.file.as_ref().is_some_and(|file| file.hash == *hash);
+            if self.cache.damaged.get(id).is_some_and(is_known) {
+                continue;
+            }
             let done = if entry.kind == Kind::File { self.fetch(id, path, &entry).await } else { self.render(id, path, entry.kind) };
             match done {
                 Ok(true) if entry.kind != Kind::File => drop(self.cache.clean.insert(id.clone())),
                 Ok(_) => {}
+                Err(Error::Sync(vibesync::Error::Keys(_) | vibesync::Error::Name)) => {
+                    let hash = entry.file.map(|file| file.hash).unwrap_or_default();
+                    self.cache.damaged.insert(id.clone(), (hash, Instant::now()));
+                    self.skip(path, Why::Damaged);
+                }
                 Err(error) => self.failed(path, error)?,
             }
         }

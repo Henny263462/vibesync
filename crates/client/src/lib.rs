@@ -5,12 +5,15 @@ mod doc;
 mod error;
 mod event;
 mod login;
+mod mend;
 mod records;
+mod rotate;
 mod spaces;
 mod store;
 mod sync;
 mod text;
 mod trade;
+mod trust;
 mod vault;
 mod work;
 

@@ -73,7 +73,7 @@ impl FromRequestParts<App> for Place {
     type Rejection = Fail;
 
     async fn from_request_parts(parts: &mut Parts, app: &App) -> Result<Self> {
-        let named = app.config.trust.as_ref().and_then(|name| parts.headers.get(name)).and_then(|value| value.to_str().ok());
+        let named = app.config.trust.as_ref().and_then(|name| parts.headers.get_all(name).iter().next_back()).and_then(|value| value.to_str().ok());
         let named = named.and_then(|value| value.rsplit(',').next()).and_then(|value| value.trim().parse::<IpAddr>().ok());
         let direct = parts.extensions.get::<ConnectInfo<SocketAddr>>().map(|info| info.0.ip());
         Ok(Self(named.or(direct).map(network).unwrap_or_default()))

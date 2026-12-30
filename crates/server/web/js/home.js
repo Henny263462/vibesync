@@ -72,7 +72,7 @@ export async function join() {
   const offered = await post("/knock", { id, proof });
   const own = await keys("join", { code, space: offered.space, epoch: offered.epoch, pack: offered.pack, label: offered.label });
   const enter = async () => {
-    await post("/knock", { id, proof, ring: own.ring });
+    await post("/knock", { id, proof, seat: own.seat });
     say(t("Dabei. Es erscheint gleich in deiner App.", "You are in. It appears in your app shortly."));
     go("/");
   };

@@ -1,5 +1,6 @@
 mod account;
 mod bytes;
+mod grant;
 mod invite;
 mod password;
 mod person;
@@ -9,6 +10,7 @@ mod seal;
 
 pub use account::{Fresh, Locks, create, relock, rescue, unlock};
 pub use bytes::Bytes;
+pub use grant::{Grant, Seat};
 pub use invite::Link;
 pub use password::{Kdf, Stretched, stretch};
 pub use person::{Person, fingerprint};

@@ -20,6 +20,7 @@ pub enum Why {
     Name,
     Missing,
     Refused,
+    Damaged,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -55,6 +56,7 @@ pub struct Cache {
     pub clean: BTreeSet<String>,
     pub dead: BTreeSet<String>,
     pub refused: BTreeMap<String, (Stamp, Instant, Why)>,
+    pub damaged: BTreeMap<String, (String, Instant)>,
 }
 
 pub struct Pass<'a> {

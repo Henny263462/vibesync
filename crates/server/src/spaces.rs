@@ -2,18 +2,20 @@ use crate::db::now;
 use crate::fault::{Fail, Result, need};
 use crate::members;
 use crate::packed::Input;
+use crate::people;
 use crate::shared::App;
 use crate::who::Who;
 use axum::Json;
 use axum::extract::{Path, State};
 use rusqlite::{Connection, OptionalExtension};
-use vibesync_keys::{Bytes, is_id};
+use vibesync_keys::{Bytes, Seat, is_id};
 use vibesync_talk::Fault;
 use vibesync_talk::space::{NewSpace, Relabel, Role, Rotate, Space};
 
 const MOST: u32 = 500;
 const RING: usize = 64 * 1024;
 const LABEL: usize = 4096;
+const VOUCH: usize = 256;
 
 pub fn role_name(role: Role) -> &'static str {
     match role {
@@ -42,13 +44,20 @@ pub fn epoch(db: &Connection, space: &str) -> Result<u32> {
     Ok(db.query_row("SELECT epoch FROM spaces WHERE id = ?1", [space], |row| row.get(0))?)
 }
 
-pub fn fits(ring: &Bytes) -> bool {
-    (100..=RING).contains(&ring.len())
+pub fn fits(seat: &Seat) -> bool {
+    (100..=RING).contains(&seat.ring.len()) && seat.vouch.len() <= VOUCH
+}
+
+pub fn take_seat(db: &Connection, space: &str, user: i64, role: Role, giver: i64, seat: &Seat) -> Result<bool> {
+    let sql = "INSERT INTO members (space, user, role, ring, giver, vouch, accepted) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT DO NOTHING";
+    let row = (space, user, role_name(role), &seat.ring.0, giver, &seat.vouch.0, user == giver);
+    Ok(db.execute(sql, row)? == 1)
 }
 
 pub async fn list(State(app): State<App>, who: Who) -> Result<Json<Vec<Space>>> {
     let list = app.db.run(move |db| {
         let sql = "SELECT s.id, m.role, s.epoch, m.ring, s.label, s.head, s.size, m.accepted, u.email,
+            (SELECT public FROM users WHERE id = m.giver),
             (SELECT COUNT(*) FROM members WHERE space = s.id AND accepted)
             FROM members m JOIN spaces s ON s.id = m.space JOIN users u ON u.id = s.owner WHERE m.user = ?1 ORDER BY s.made, s.id";
         let row = |row: &rusqlite::Row| {
@@ -62,7 +71,8 @@ pub async fn list(State(app): State<App>, who: Who) -> Result<Json<Vec<Space>>> 
                 size: row.get(6)?,
                 accepted: row.get(7)?,
                 owner: row.get(8)?,
-                members: row.get(9)?,
+                by: Bytes(row.get(9)?),
+                members: row.get(10)?,
             })
         };
         Ok(db.prepare(sql)?.query_map([who.user], row)?.collect::<rusqlite::Result<_>>()?)
@@ -71,14 +81,15 @@ pub async fn list(State(app): State<App>, who: Who) -> Result<Json<Vec<Space>>> 
 }
 
 pub async fn make(State(app): State<App>, who: Who, Input(new): Input<NewSpace>) -> Result<()> {
-    need(is_id(&new.id) && fits(&new.ring) && new.label.len() <= LABEL, Fault::Bad)?;
+    need(is_id(&new.id) && fits(&new.seat) && new.label.len() <= LABEL, Fault::Bad)?;
     let done = app.db.run(move |db| {
         let count: u32 = db.query_row("SELECT COUNT(*) FROM spaces WHERE owner = ?1", [who.user], |row| row.get(0))?;
         need(count < MOST, Fault::Full)?;
+        need(people::used(db, who.user)? < people::limit(db, who.user)?, Fault::Full)?;
         let row = (&new.id, who.user, &new.label.0, now());
         let made = db.execute("INSERT INTO spaces (id, owner, epoch, label, made) VALUES (?1, ?2, 1, ?3, ?4) ON CONFLICT DO NOTHING", row)?;
         need(made == 1, Fault::Taken)?;
-        db.execute("INSERT INTO members VALUES (?1, ?2, 'owner', ?3, 1)", (&new.id, who.user, &new.ring.0))?;
+        take_seat(db, &new.id, who.user, Role::Owner, who.user, &new.seat)?;
         Ok(())
     });
     done.await?;
@@ -113,19 +124,20 @@ pub async fn remove(State(app): State<App>, who: Who, Path(space): Path<String>)
 }
 
 pub async fn rotate(State(app): State<App>, who: Who, Path(space): Path<String>, Input(new): Input<Rotate>) -> Result<()> {
-    need(new.rings.values().all(fits) && new.label.len() <= LABEL && new.remove != Some(who.user), Fault::Bad)?;
+    need(new.seats.values().all(fits) && new.label.len() <= LABEL && !new.remove.contains(&who.user), Fault::Bad)?;
     let users = app.db.run(move |db| {
         may(db, &space, who.user, Role::Owner)?;
-        need(epoch(db, &space)?.checked_add(1) == Some(new.epoch), Fault::Epoch)?;
+        need(epoch(db, &space)? == new.was && new.epoch > new.was, Fault::Epoch)?;
         let before = members::everyone(db, &space)?;
-        if let Some(user) = new.remove {
+        for user in &new.remove {
             db.execute("DELETE FROM members WHERE space = ?1 AND user = ?2", (&space, user))?;
         }
         let mut left = members::everyone(db, &space)?;
         left.sort_unstable();
-        need(left.iter().eq(new.rings.keys()), Fault::Epoch)?;
-        for (user, ring) in &new.rings {
-            db.execute("UPDATE members SET ring = ?1 WHERE space = ?2 AND user = ?3", (&ring.0, &space, user))?;
+        need(left.iter().eq(new.seats.keys()), Fault::Epoch)?;
+        for (user, seat) in &new.seats {
+            let sql = "UPDATE members SET ring = ?1, vouch = ?2, giver = ?3 WHERE space = ?4 AND user = ?5";
+            db.execute(sql, (&seat.ring.0, &seat.vouch.0, who.user, &space, user))?;
         }
         db.execute("DELETE FROM links WHERE space = ?1", [&space])?;
         db.execute("UPDATE spaces SET epoch = ?1, label = ?2 WHERE id = ?3", (new.epoch, &new.label.0, &space))?;

@@ -46,7 +46,7 @@ async fn a_long_history_is_folded_and_complete() {
     laptop.sign_in(&host.url, "anna@example.com", PASSWORD).await.unwrap();
     see(&laptop, &space, "page", |text| text == "0 und 1 und 2").await;
     let (size, real): (i64, i64) =
-        db.query_row("SELECT size, (SELECT SUM(LENGTH(data)) FROM changes) FROM spaces", [], |row| Ok((row.get(0)?, row.get(1)?))).unwrap();
+        db.query_row("SELECT size, (SELECT SUM(LENGTH(data) + 256) FROM changes) FROM spaces", [], |row| Ok((row.get(0)?, row.get(1)?))).unwrap();
     assert!(size <= real, "{size} {real}");
 }
 
@@ -88,10 +88,7 @@ async fn a_restored_backup_catches_up_from_the_devices() {
     drop(page);
     drop(pc);
     host.stop().await;
-    for tail in ["", "-wal", "-shm"] {
-        let _ = std::fs::remove_file(host.data().join(format!("vibesync.db{tail}")));
-    }
-    std::fs::copy(host.data().join("backups").join(name), host.data().join("vibesync.db")).unwrap();
+    host.restore(&name);
     host.again().await;
     let (tablet, _) = host.device("tablet");
     for step in 0..5 {

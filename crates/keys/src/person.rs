@@ -2,7 +2,7 @@ use crate::seal::{Key, open, seal};
 use crate::{Bytes, Error, Result, random};
 use sha2::{Digest, Sha256};
 use x25519_dalek::{PublicKey, StaticSecret};
-use zeroize::{Zeroize, ZeroizeOnDrop};
+use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 const LETTERS: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
@@ -13,12 +13,16 @@ fn point(data: &[u8]) -> Result<PublicKey> {
     <[u8; 32]>::try_from(data).map(PublicKey::from).map_err(|_| Error::Damaged)
 }
 
-fn shared(secret: &StaticSecret, other: &PublicKey, first: &[u8], second: &[u8]) -> Result<Key> {
-    let shared = secret.diffie_hellman(other);
-    if !shared.was_contributory() {
-        return Err(Error::Damaged);
+fn shared(pairs: [(&StaticSecret, &PublicKey); 2], names: [&[u8]; 3]) -> Result<Key> {
+    let mut both = Zeroizing::new(Vec::with_capacity(64));
+    for (secret, public) in pairs {
+        let shared = secret.diffie_hellman(public);
+        if !shared.was_contributory() {
+            return Err(Error::Damaged);
+        }
+        both.extend(shared.as_bytes());
     }
-    Ok(Key::derive(shared.as_bytes(), &[first, second].concat(), "vibesync/person"))
+    Ok(Key::derive(&both, &names.concat(), "vibesync/person"))
 }
 
 impl Person {
@@ -38,16 +42,17 @@ impl Person {
         PublicKey::from(&StaticSecret::from(self.0)).as_bytes().to_vec().into()
     }
 
-    pub fn open(&self, about: &[&str], data: &[u8]) -> Result<Vec<u8>> {
+    pub fn open(&self, from: &[u8], about: &[&str], data: &[u8]) -> Result<Vec<u8>> {
         let (once, body) = data.split_at_checked(32).ok_or(Error::Damaged)?;
-        let key = shared(&StaticSecret::from(self.0), &point(once)?, once, &self.public())?;
+        let own = StaticSecret::from(self.0);
+        let key = shared([(&own, &point(once)?), (&own, &point(from)?)], [once, from, &self.public()])?;
         open(&key, about, body)
     }
 
-    pub fn seal_to(public: &[u8], about: &[&str], data: &[u8]) -> Result<Vec<u8>> {
+    pub fn seal_to(&self, to: &[u8], about: &[&str], data: &[u8]) -> Result<Vec<u8>> {
         let secret = StaticSecret::from(random::<32>()?);
-        let once = PublicKey::from(&secret);
-        let key = shared(&secret, &point(public)?, once.as_bytes(), public)?;
+        let (once, other) = (PublicKey::from(&secret), point(to)?);
+        let key = shared([(&secret, &other), (&StaticSecret::from(self.0), &other)], [once.as_bytes(), &self.public(), to])?;
         Ok([once.as_bytes().as_slice(), &seal(&key, about, data)?].concat())
     }
 }

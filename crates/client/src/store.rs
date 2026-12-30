@@ -1,4 +1,5 @@
 use crate::error::Result;
+use crate::trust::Trust;
 use loro::{ExportMode, LoroDoc, VersionVector};
 use redb::{Database, DatabaseError, ReadableDatabase, ReadableTable, TableDefinition, WriteTransaction};
 use std::collections::{BTreeSet, HashMap};
@@ -16,6 +17,8 @@ const KNOWN: TableDefinition<Pair, &[u8]> = TableDefinition::new("known");
 const DIRTY: TableDefinition<Pair, ()> = TableDefinition::new("dirty");
 const MARKS: TableDefinition<&str, u64> = TableDefinition::new("marks");
 const PINS: TableDefinition<i64, &[u8]> = TableDefinition::new("pins");
+const UNREAD: TableDefinition<Pair, ()> = TableDefinition::new("unread");
+const TRUST: TableDefinition<&str, &[u8]> = TableDefinition::new("trust");
 const NOTES: TableDefinition<&str, &[u8]> = TableDefinition::new("notes");
 
 const TAILS_MOST: u64 = 60;
@@ -62,6 +65,8 @@ impl Store {
         write.open_table(DIRTY)?;
         write.open_table(MARKS)?;
         write.open_table(PINS)?;
+        write.open_table(TRUST)?;
+        write.open_table(UNREAD)?;
         write.open_table(NOTES)?;
         write.commit()?;
         let store = Arc::new(Self(data));
@@ -108,6 +113,10 @@ impl Store {
         read.open_table(DIRTY)?.iter()?.map(row).collect()
     }
 
+    pub fn is_unread(&self, space: &str, doc: &str) -> Result<bool> {
+        Ok(self.0.begin_read()?.open_table(UNREAD)?.get((space, doc))?.is_some())
+    }
+
     pub fn mark(&self, space: &str) -> Result<u64> {
         Ok(self.0.begin_read()?.open_table(MARKS)?.get(space)?.map_or(0, |mark| mark.value()))
     }
@@ -115,6 +124,10 @@ impl Store {
     pub fn spaces(&self) -> Result<Vec<Space>> {
         let read = self.0.begin_read()?;
         Ok(read.open_table(NOTES)?.get("spaces")?.and_then(|data| unpack(data.value())).unwrap_or_default())
+    }
+
+    pub fn trust(&self, space: &str) -> Result<Option<Trust>> {
+        Ok(self.0.begin_read()?.open_table(TRUST)?.get(space)?.and_then(|data| unpack(data.value())))
     }
 
     pub fn life(&self) -> Result<Option<String>> {
@@ -164,6 +177,16 @@ impl Saving {
         Ok(())
     }
 
+    pub fn unread(&self, space: &str, doc: &str, unread: bool) -> Result<()> {
+        let mut table = self.0.open_table(UNREAD)?;
+        if unread {
+            table.insert((space, doc), ())?
+        } else {
+            table.remove((space, doc))?
+        };
+        Ok(())
+    }
+
     pub fn mark(&self, space: &str, seq: u64) -> Result<()> {
         self.0.open_table(MARKS)?.insert(space, seq)?;
         Ok(())
@@ -171,6 +194,15 @@ impl Saving {
 
     pub fn spaces(&self, spaces: &Vec<Space>) -> Result<()> {
         self.0.open_table(NOTES)?.insert("spaces", pack(spaces).as_slice())?;
+        Ok(())
+    }
+
+    pub fn trust(&self, space: &str) -> Result<Option<Trust>> {
+        Ok(self.0.open_table(TRUST)?.get(space)?.and_then(|data| unpack(data.value())))
+    }
+
+    pub fn set_trust(&self, space: &str, trust: &Trust) -> Result<()> {
+        self.0.open_table(TRUST)?.insert(space, pack(trust).as_slice())?;
         Ok(())
     }
 

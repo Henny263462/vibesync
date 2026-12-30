@@ -18,6 +18,10 @@ fn about(at: usize, count: usize) -> String {
     format!("{at}/{count}")
 }
 
+fn named(sealed: &[u8]) -> String {
+    Sha256::digest(sealed)[..16].iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
 impl Sync {
     pub async fn put_file(&self, space: &str, data: Vec<u8>) -> Result<Stored> {
         let (login, space) = (self.login()?, space.to_owned());
@@ -27,7 +31,7 @@ impl Sync {
             let mut stored = Stored { epoch: ring.epoch(), size: data.len() as u64, parts: Vec::new() };
             for (at, part) in data.chunks(PART).enumerate() {
                 let sealed = ring.seal(&["file", &space, &about(at, count)], part)?.0;
-                let name: String = Sha256::digest(&sealed)[..16].iter().map(|byte| format!("{byte:02x}")).collect();
+                let name = named(&sealed);
                 login.api.put(&format!("/spaces/{space}/blobs/{name}"), sealed).await?;
                 stored.parts.push(name);
             }
@@ -46,6 +50,9 @@ impl Sync {
                     return Err(Error::Name);
                 }
                 let sealed = login.api.bytes(&format!("/spaces/{space}/blobs/{part}")).await?;
+                if named(&sealed) != *part {
+                    return Err(vibesync_keys::Error::Damaged.into());
+                }
                 out.extend(ring.open(stored.epoch, &["file", &space, &about(at, stored.parts.len())], &sealed)?);
             }
             if out.len() as u64 == stored.size { Ok(out) } else { Err(vibesync_keys::Error::Damaged.into()) }

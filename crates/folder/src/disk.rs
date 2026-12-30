@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::{Error, ErrorKind};
+use std::io::{Error, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -89,7 +89,12 @@ fn place(root: &Path, path: &str) -> Result<PathBuf> {
     while !above.exists() {
         above = above.parent().ok_or_else(refused)?;
     }
-    if !above.canonicalize()?.starts_with(root.canonicalize()?) {
+    let real = |path: &Path| -> std::io::Result<bool> {
+        let (path, root) = (path.canonicalize()?, root.canonicalize()?);
+        let inside = path.strip_prefix(root).map_err(|_| refused())?;
+        Ok(inside.components().all(|part| !is_hidden(&part.as_os_str().to_string_lossy())))
+    };
+    if !real(above)? || (full.exists() && !real(&full)?) {
         return Err(refused().into());
     }
     fs::create_dir_all(folder)?;
@@ -112,7 +117,10 @@ pub fn write(root: &Path, path: &str, data: &[u8], old: Option<Stamp>) -> Result
     let full = place(root, path)?;
     let name = full.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
     let part = full.with_file_name(format!(".{name}{PARTIAL}"));
-    fs::write(&part, data)?;
+    let mut file = fs::File::create(&part)?;
+    file.write_all(data)?;
+    file.sync_all()?;
+    drop(file);
     let made = stamp(&part)?;
     let done = if stamp(&full).ok() == old { swap(&part, &full) } else { Err(ErrorKind::AlreadyExists.into()) };
     if let Err(error) = done {

@@ -8,14 +8,14 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use tokio::sync::{Notify, mpsc::UnboundedSender};
-use vibesync_keys::{Bytes, Person, Ring};
+use vibesync_keys::{Bytes, Grant, Person, Ring};
 use vibesync_talk::account::Me;
 use vibesync_talk::live::Up;
 use vibesync_talk::space::{Label, Role, Space};
 
 pub(crate) struct Known {
     pub space: Space,
-    pub ring: Ring,
+    pub grant: Grant,
     pub label: Label,
     pub last: u64,
 }
@@ -41,11 +41,12 @@ pub(crate) fn held<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
 
 impl Login {
     pub fn open(home: &Path, kept: Kept) -> Result<Self> {
-        let name = doc_id(&kept.server, &format!("user {} {}", kept.me.id, kept.me.public.text()));
+        let person = Person::from_slice(&kept.person)?;
+        let name = doc_id(&kept.server, &format!("person {}", person.public().text()));
         let store = Store::open(&home.join(format!("sync-{}.redb", &name[..12])))?;
         let login = Self {
             api: Api::new(&kept.server, Some(kept.token.clone()))?,
-            person: Person::from_slice(&kept.person)?,
+            person,
             dirty: Mutex::new(store.dirty()?),
             me: Mutex::new(kept.me.clone()),
             closed: AtomicBool::new(false),
@@ -57,8 +58,7 @@ impl Login {
             kept,
             store,
         };
-        let spaces = login.store.spaces()?;
-        login.learn(&spaces)?;
+        login.learn(login.store.spaces()?)?;
         Ok(login)
     }
 
@@ -78,24 +78,6 @@ impl Login {
         held(&self.dirty)
     }
 
-    pub fn learn(&self, list: &[Space]) -> Result<()> {
-        let mut spaces = self.spaces();
-        spaces.retain(|id, _| list.iter().any(|space| space.id == *id));
-        for space in list {
-            let last = match spaces.get(&space.id) {
-                Some(known) => known.last,
-                None => self.store.mark(&space.id)?,
-            };
-            let Ok(ring) = Ring::from_person(&self.person, &space.id, &space.ring) else { continue };
-            let Ok(label) = Label::open(&ring, space.epoch, &space.id, &space.label) else { continue };
-            if spaces.get(&space.id).is_some_and(|known| known.ring.epoch() > ring.epoch()) {
-                continue;
-            }
-            spaces.insert(space.id.clone(), Known { space: space.clone(), ring, label, last });
-        }
-        Ok(())
-    }
-
     pub fn close(&self) {
         if !self.closed.swap(true, Ordering::AcqRel) {
             let _ = self.write(&[]);
@@ -107,7 +89,11 @@ impl Login {
     }
 
     pub fn ring(&self, space: &str) -> Result<Ring> {
-        self.spaces().get(space).map(|known| known.ring.clone()).ok_or(Error::NoSpace)
+        self.grant(space).map(|grant| grant.ring)
+    }
+
+    pub fn grant(&self, space: &str) -> Result<Grant> {
+        self.spaces().get(space).map(|known| known.grant.clone()).ok_or(Error::NoSpace)
     }
 
     pub fn may_edit(&self, space: &str) -> bool {

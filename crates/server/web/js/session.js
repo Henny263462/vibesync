@@ -21,7 +21,7 @@ export async function refresh() {
   state.waiting = state.me.admin ? (await get("/admin/overview")).waiting : 0;
 }
 
-async function stretched(email, password) {
+export async function stretched(email, password) {
   return (await keys("stretch", { password, kdf: await post("/start", { email }) })).auth;
 }
 
@@ -57,7 +57,7 @@ export async function proof({ password, code }) {
   return "device";
 }
 
-export const place = (space) => ({ space: space.id, epoch: space.epoch, ring: space.ring, label: space.label });
+export const place = (space) => ({ space: space.id, epoch: space.epoch, ring: space.ring, by: space.by, label: space.label });
 
 export async function named(space) {
   const label = await keys("name", { place: place(space) }).catch(() => null);

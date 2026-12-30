@@ -22,14 +22,30 @@ fn refuses_weak_or_absurd_settings_from_a_server() {
 }
 
 #[test]
-fn a_ring_travels_only_to_the_right_person_and_space() {
-    let (anna, ben) = (Person::fresh().unwrap(), Person::fresh().unwrap());
-    let ring = Ring::fresh().unwrap();
-    let pack = ring.for_person(&anna.public(), "a").unwrap();
-    assert_eq!(Ring::from_person(&anna, "a", &pack).unwrap(), ring);
-    assert_eq!(Ring::from_person(&ben, "a", &pack).err(), Some(Error::Locked));
-    assert_eq!(Ring::from_person(&anna, "b", &pack).err(), Some(Error::Locked));
-    assert!(Person::seal_to(&[0; 32], &["ring"], b"x").is_err());
+fn a_grant_travels_only_to_the_right_person_and_space() {
+    let (anna, ben, eve) = (Person::fresh().unwrap(), Person::fresh().unwrap(), Person::fresh().unwrap());
+    let grant = Grant::fresh(&anna).unwrap();
+    let seat = grant.seat(&anna, &ben.public(), "a").unwrap();
+    assert_eq!(Grant::open(&ben, &anna.public(), "a", &seat.ring).unwrap(), grant);
+    assert_eq!(Grant::open(&ben, &anna.public(), "b", &seat.ring).err(), Some(Error::Locked));
+    assert_eq!(Grant::open(&eve, &anna.public(), "a", &seat.ring).err(), Some(Error::Locked));
+    assert_eq!(Grant::open(&ben, &eve.public(), "a", &seat.ring).err(), Some(Error::Locked));
+    assert!(anna.seal_to(&[0; 32], &["ring"], b"x").is_err());
+}
+
+#[test]
+fn nobody_can_slip_in_a_key_or_a_member() {
+    let (anna, ben, eve) = (Person::fresh().unwrap(), Person::fresh().unwrap(), Person::fresh().unwrap());
+    let grant = Grant::fresh(&anna).unwrap();
+    let forged = Grant { ring: Ring::fresh().unwrap(), ..grant.clone() };
+    let seat = forged.seat(&eve, &ben.public(), "a").unwrap();
+    assert_eq!(Grant::open(&ben, &eve.public(), "a", &seat.ring).err(), Some(Error::Locked));
+    assert!(!forged.follows(&grant) && !Grant::fresh(&eve).unwrap().follows(&grant));
+    let next = grant.grown().unwrap();
+    assert!(next.follows(&grant) && !grant.follows(&next));
+    let seat = grant.seat(&anna, &ben.public(), "a").unwrap();
+    assert!(grant.knows(1, "a", &ben.public(), &seat.vouch));
+    assert!(!grant.knows(1, "a", &eve.public(), &seat.vouch) && !next.knows(2, "a", &ben.public(), &seat.vouch));
 }
 
 #[test]
@@ -47,11 +63,11 @@ fn a_new_key_hides_new_data_from_the_old_ring() {
 
 #[test]
 fn a_link_carries_the_ring() {
-    let ring = Ring::fresh().unwrap();
+    let grant = Grant::fresh(&Person::fresh().unwrap()).unwrap();
     let link = Link::fresh().unwrap();
-    let locked = link.lock("a", &ring).unwrap();
+    let locked = link.lock("a", &grant).unwrap();
     let read = Link::parse(&format!("https://example.com/join#{}", link.code())).unwrap();
-    assert_eq!(read.unlock("a", &locked).unwrap(), ring);
+    assert_eq!(read.unlock("a", &locked).unwrap(), grant);
     assert_eq!(read.proof(), link.proof());
     assert!(Link::parse("https://example.com/join").is_err());
 }

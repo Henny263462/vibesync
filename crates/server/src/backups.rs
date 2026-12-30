@@ -7,11 +7,13 @@ use axum::extract::{Path, State};
 use axum::http::header::{CONTENT_DISPOSITION, CONTENT_TYPE};
 use axum::response::{IntoResponse, Response};
 use rusqlite::{Connection, OpenFlags};
+use std::collections::BTreeSet;
 use std::time::UNIX_EPOCH;
 use vibesync_talk::Fault;
 use vibesync_talk::admin::Backup;
 
 const KEEP: usize = 7;
+const NEWEST: usize = 3;
 const DAY: i64 = 86400;
 
 fn is_name(name: &str) -> bool {
@@ -40,10 +42,21 @@ fn save(app: &App) -> Result<()> {
     link.execute("VACUUM INTO ?1", [part.to_string_lossy()])?;
     crate::people::renew(&Connection::open(&part)?)?;
     std::fs::rename(part, path)?;
-    for old in all(app)?.iter().skip(KEEP) {
-        std::fs::remove_file(app.backups().join(&old.name))?;
+    for old in surplus(all(app)?.into_iter().map(|backup| backup.name)) {
+        std::fs::remove_file(app.backups().join(old))?;
     }
     Ok(())
+}
+
+fn surplus(names: impl Iterator<Item = String>) -> Vec<String> {
+    let (mut days, mut out) = (BTreeSet::new(), Vec::new());
+    for (at, name) in names.enumerate() {
+        let is_new_day = days.len() < KEEP && days.insert(name.get(..10).unwrap_or_default().to_owned());
+        if at >= NEWEST && !is_new_day {
+            out.push(name);
+        }
+    }
+    out
 }
 
 async fn aside<T: Send + 'static>(app: &App, job: impl FnOnce(&App) -> Result<T> + Send + 'static) -> Result<T> {
@@ -81,4 +94,18 @@ pub async fn load(State(app): State<App>, _: Admin, Path(name): Path<String>) ->
     });
     let head = [(CONTENT_TYPE, "application/octet-stream".into()), (CONTENT_DISPOSITION, format!("attachment; filename=\"vibesync-{name}\""))];
     Ok((head, Body::from_stream(stream)).into_response())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::surplus;
+
+    #[test]
+    fn many_manual_backups_do_not_push_out_the_daily_ones() {
+        let day = |day: u32, hour: u32| format!("2026-12-{day:02}-{hour:02}0000.db");
+        let names = (0..9).rev().map(|hour| day(30, hour)).chain((20..30).rev().map(|own| day(own, 1)));
+        let gone = surplus(names);
+        assert_eq!(gone.iter().filter(|name| name.contains("-30-")).count(), 6);
+        assert!(!gone.contains(&day(24, 1)) && gone.contains(&day(23, 1)));
+    }
 }

@@ -56,12 +56,12 @@ fn enter(db: &Connection, new: &Register) -> Result<(State, Vec<Letter>)> {
     let (email, name) = (people::email(&new.email)?, people::title(&new.name)?);
     let mail = post(db)?.way != Way::None;
     let must = mail && rules(db)?.confirm;
+    let way = entry(db, &email, &new.code)?;
     let old = people::by_email(db, &email)?;
     if let Some(old) = old.as_ref().filter(|old| old.state != State::Confirm) {
         need(must, Fault::Taken)?;
         return Ok((State::Confirm, vec![Letter::already(old)]));
     }
-    let way = entry(db, &email, &new.code)?;
     if let Some(old) = old {
         db.execute("DELETE FROM users WHERE id = ?1", [old.id])?;
     }
@@ -102,7 +102,8 @@ pub async fn register(Shared(app): Shared<App>, place: Place, Input(new): Input<
 pub async fn confirm(Shared(app): Shared<App>, place: Place, Input(input): Input<Confirm>) -> Result<Json<Registered>> {
     app.gate.pass("confirm", &place.0, 30, HOUR)?;
     let done = app.db.run(move |db| {
-        let Some(person) = people::by_email(db, &people::email(&input.email)?)? else { return Ok(None) };
+        let person = people::by_email(db, &people::email(&input.email)?)?.filter(|person| person.auth == hash(&input.auth));
+        let Some(person) = person else { return Ok(None) };
         for after in [State::Active, State::Waiting] {
             let name = people::state_name(after);
             if person.state == State::Confirm && codes::fits(db, person.id, &format!("confirm-{name}"), &input.code)? {

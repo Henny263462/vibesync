@@ -51,6 +51,7 @@ pub struct Email {
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Confirm {
     pub email: String,
+    pub auth: Bytes,
     pub code: String,
 }
 

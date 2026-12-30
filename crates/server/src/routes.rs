@@ -1,10 +1,12 @@
 use crate::shared::App;
-use crate::{accounts, admin, backups, blobs, changes, links, live, me, members, spaces, tickets, web};
+use crate::{accounts, admin, backups, blobs, changes, links, live, load, me, members, spaces, tickets, web};
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
 use axum::http::StatusCode;
 use axum::routing::{delete, get, post, put};
 use vibesync_talk::{MOST_BLOB, MOST_CHANGE, MOST_PUSH};
+
+const MOST_ROTATE: usize = 9 * 1024 * 1024;
 
 fn accounts() -> Router<App> {
     Router::new()
@@ -30,7 +32,6 @@ fn spaces() -> Router<App> {
         .route("/spaces", get(spaces::list).post(spaces::make))
         .route("/spaces/{space}", delete(spaces::remove))
         .route("/spaces/{space}/label", post(spaces::relabel))
-        .route("/spaces/{space}/rotate", post(spaces::rotate))
         .route("/spaces/{space}/accept", post(members::accept))
         .route("/spaces/{space}/leave", post(members::leave))
         .route("/spaces/{space}/members", get(members::list).post(members::add))
@@ -39,14 +40,16 @@ fn spaces() -> Router<App> {
         .route("/spaces/{space}/links/{link}", delete(links::cut))
 }
 
-fn heavy() -> Router<App> {
+fn heavy(app: &App) -> Router<App> {
     let limit = DefaultBodyLimit::max;
     Router::new()
         .route("/spaces/{space}/changes", get(changes::pull).post(changes::push).layer(limit(MOST_PUSH)))
+        .route("/spaces/{space}/rotate", post(spaces::rotate).layer(limit(MOST_ROTATE)))
         .route("/spaces/{space}/fold", post(changes::fold).layer(limit(17 * MOST_CHANGE)))
         .route("/spaces/{space}/blobs/{blob}", put(blobs::put).get(blobs::get).layer(limit(MOST_BLOB)))
         .route("/spaces/{space}/missing", post(blobs::missing).layer(limit(MOST_PUSH)))
         .route("/spaces/{space}/sweep", post(blobs::sweep).layer(limit(MOST_PUSH)))
+        .layer(axum::middleware::from_fn_with_state(app.clone(), load::share))
 }
 
 fn control() -> Router<App> {
@@ -65,7 +68,7 @@ fn control() -> Router<App> {
 
 pub fn all(app: App) -> Router {
     let light = accounts().merge(spaces()).nest("/admin", control()).layer(DefaultBodyLimit::max(256 * 1024));
-    let api = light.merge(heavy()).route("/live", get(live::open)).fallback(async || StatusCode::NOT_FOUND);
+    let api = light.merge(heavy(&app)).route("/live", get(live::open)).fallback(async || StatusCode::NOT_FOUND);
     let api = api.layer(axum::middleware::map_response(web::private));
     Router::new().nest("/api", api).fallback(web::page).with_state(app)
 }
