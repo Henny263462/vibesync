@@ -129,7 +129,7 @@ A viewer cannot change anything. If the files change anyway, the mirror restores
 
 | Event or note | What to tell |
 | --- | --- |
-| `State::Offline` | Quietly: changes are kept and sent later |
+| `State::Offline` | Quietly: changes are kept and sent later. Every new attempt switches to `Working` for a moment, so keep showing offline until `Live` comes |
 | `State::SignedOut` | Sign in again. The password has changed or the device was signed out |
 | `Trouble::Full` | The storage of the owner is full. Everything is still here, but nothing is sent |
 | `Trouble::Large` | One page is larger than 64 MB |
