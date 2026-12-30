@@ -35,7 +35,7 @@ pub enum Job {
     Name { place: Place },
     Share { place: Place, public: Bytes },
     Link { place: Place },
-    Rotate { place: Place, people: BTreeMap<i64, Bytes> },
+    Rotate { place: Place, people: Vec<(i64, Bytes)> },
     Knock { code: String },
     Join { code: String, space: String, epoch: u32, pack: Bytes, label: Bytes },
 }

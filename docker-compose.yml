@@ -1,0 +1,13 @@
+services:
+  vibesync:
+    image: ghcr.io/henny263462/vibesync:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:7070:7070"
+    volumes:
+      - vibesync:/data
+    environment:
+      VIBESYNC_TRUST_HEADER: ""
+
+volumes:
+  vibesync:

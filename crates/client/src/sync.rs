@@ -198,6 +198,6 @@ impl Sync {
     }
 
     pub fn is_sent(&self) -> bool {
-        self.login().is_ok_and(|login| login.dirty().is_empty())
+        self.login().is_ok_and(|login| login.is_sent())
     }
 }

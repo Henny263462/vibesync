@@ -1,0 +1,7 @@
+/target
+/data
+/probe
+/.git
+/docs
+/.github
+*.md

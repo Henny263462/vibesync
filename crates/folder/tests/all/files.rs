@@ -41,7 +41,8 @@ async fn both_write_while_apart() {
     anna.put("section.json", r##"{ "color": "#fff", "pages": [{ "dir": "Kurven.md", "level": 0 }] }"##);
     ben.has("Kurven.md", LONG).await;
     until(|| async { ben.names().len() == 4 }).await;
-    (anna.sent().await, ben.sent().await);
+    anna.sent().await;
+    ben.sent().await;
     host.stop().await;
     anna.put("Kurven.md", LONG.replace("Erster Absatz.", "Erster Absatz von Anna."));
     ben.put("Kurven.md", LONG.replace("Zweiter Absatz.", "Zweiter Absatz von Ben."));
@@ -73,7 +74,8 @@ async fn two_new_pictures_are_both_kept() {
     let (anna, ben, _) = Desk::two(&host, Role::Editor).await;
     anna.put("Bild.png", [0, 1, 2]);
     until(|| async { ben.names().len() == 1 }).await;
-    (anna.sent().await, ben.sent().await);
+    anna.sent().await;
+    ben.sent().await;
     host.stop().await;
     anna.put("Bild.png", [255, 7]);
     ben.put("Bild.png", [255, 9]);
@@ -96,7 +98,8 @@ async fn live_pages_and_drawings_reach_the_file() {
     for step in 0..10 {
         one.edit(|loro| loro.get_text("text").insert(0, &format!("{step}"))).unwrap();
         two.edit(|loro| loro.get_text("text").insert(loro.get_text("text").len_unicode(), "!")).unwrap();
-        (anna.mirror.edited(&one), ben.mirror.edited(&two));
+        anna.mirror.edited(&one);
+        ben.mirror.edited(&two);
         tokio::time::sleep(std::time::Duration::from_millis(30)).await;
         if step == 5 {
             anna.put("Extern.md", "ein anderes Programm");
@@ -127,7 +130,8 @@ async fn a_restart_and_a_full_folder_change_nothing() {
     anna.put("B.md", "zwei");
     anna.put("c.json", "{\"a\":1.0,\"b\":[]}");
     until(|| async { ben.names().len() == 3 }).await;
-    (anna.sent().await, ben.sent().await);
+    anna.sent().await;
+    ben.sent().await;
     let before = host.db().query_row("SELECT SUM(head) FROM spaces", [], |row| row.get::<_, i64>(0)).unwrap();
     let Desk { sync, root, mirror, .. } = anna;
     let mut mirror = mirror;

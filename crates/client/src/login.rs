@@ -41,7 +41,7 @@ pub(crate) fn held<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
 
 impl Login {
     pub fn open(home: &Path, kept: Kept) -> Result<Self> {
-        let name = doc_id(&kept.server, &format!("user {}", kept.me.id));
+        let name = doc_id(&kept.server, &format!("user {} {}", kept.me.id, kept.me.public.text()));
         let store = Store::open(&home.join(format!("sync-{}.redb", &name[..12])))?;
         let login = Self {
             api: Api::new(&kept.server, Some(kept.token.clone()))?,
@@ -154,8 +154,12 @@ impl Login {
     }
 
     pub fn tidy(&self) {
-        let dirty = self.dirty().clone();
-        held(&self.docs).retain(|spot, cell| Arc::strong_count(cell) > 1 || dirty.contains(spot));
+        held(&self.docs).retain(|spot, cell| Arc::get_mut(cell).is_none() || self.dirty().contains(spot));
+    }
+
+    pub fn is_sent(&self) -> bool {
+        let dirty: BTreeSet<String> = self.dirty().iter().map(|(space, _)| space.clone()).collect();
+        !dirty.iter().any(|space| self.may_edit(space))
     }
 
     pub fn cells(&self, space: &str) -> Vec<(String, Arc<Cell>)> {

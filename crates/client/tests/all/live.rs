@@ -65,6 +65,29 @@ async fn cursors_travel_and_stay_at_their_letter() {
     tokio::time::timeout(Duration::from_secs(5), gone).await.unwrap();
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn quick_changes_to_pages_nobody_holds_arrive() {
+    let host = Host::start().await;
+    let (anna, _) = host.person("anna").await;
+    let (laptop, _) = host.device("laptop");
+    laptop.sign_in(&host.url, "anna@example.com", crate::host::PASSWORD).await.unwrap();
+    let space = anna.make_space("Klasse", "x").await.unwrap();
+    let writers = (0..4).map(|who| {
+        let (anna, space) = (anna.clone(), space.clone());
+        std::thread::spawn(move || {
+            for step in 0..150 {
+                let page = format!("page {}", (step + who) % 5);
+                anna.doc(&space, &page).unwrap().edit(|loro| loro.get_text("text").insert(0, "x")).unwrap();
+                std::thread::sleep(Duration::from_micros(step * 37 % 9000));
+            }
+        })
+    });
+    let writers: Vec<_> = writers.collect();
+    tokio::task::spawn_blocking(|| writers.into_iter().for_each(|writer| writer.join().unwrap())).await.unwrap();
+    let count = || (0..5).map(|page| laptop.doc(&space, &format!("page {page}")).map_or(0, |page| page.text("text").len())).sum::<usize>();
+    until(|| async { count() == 600 }).await;
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 struct Task {

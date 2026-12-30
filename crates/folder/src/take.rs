@@ -197,11 +197,11 @@ impl Pass<'_> {
             self.again = true;
             return Ok(());
         }
-        if let Some(mut entry) = self.entries.get(id).cloned() {
-            if entry.kind == Kind::File || base.at == spot(&self.doc(id)?) {
-                entry.gone = Some(if entry.kind == Kind::File { base.hash.clone() } else { self.ended(id, &entry)? });
-                self.put(id, entry)?;
-            }
+        if let Some(mut entry) = self.entries.get(id).cloned()
+            && (entry.kind == Kind::File || base.at == spot(&self.doc(id)?))
+        {
+            entry.gone = Some(if entry.kind == Kind::File { base.hash.clone() } else { self.ended(id, &entry)? });
+            self.put(id, entry)?;
         }
         self.memory.files.remove(id);
         self.cache.clean.remove(id);

@@ -108,7 +108,9 @@ async fn talk(inner: &Weak<Inner>, trade: &Trade<'_>, line: Line) -> Result<()> 
                         trade.note_peer(peer);
                         trade.all().await?;
                         trade.login.set_line(Some(say.clone()));
-                        inner.upgrade().map(|inner| inner.set_state(State::Live));
+                        if let Some(inner) = inner.upgrade() {
+                            inner.set_state(State::Live);
+                        }
                     }
                     Some(Down::Changes { space, prev, changes }) => trade.hear(&space, prev, &changes).await?,
                     Some(Down::Spaces {}) => trade.all().await?,
@@ -129,7 +131,7 @@ async fn talk(inner: &Weak<Inner>, trade: &Trade<'_>, line: Line) -> Result<()> 
             }
             Some(up) = said.recv() => out.send(Message::Binary(pack(&up).into())).await.map_err(broken)?,
             _ = retry.tick() => {
-                if !trade.login.dirty().is_empty() {
+                if !trade.login.is_sent() {
                     trade.push().await?;
                 }
             }

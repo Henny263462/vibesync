@@ -1,0 +1,80 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+    paths-ignore: [docs/**, "*.md"]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  IMAGE: ghcr.io/henny263462/vibesync
+
+jobs:
+  check:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-2025]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          cache-on-failure: true
+      - run: cargo fmt --all --check
+      - run: python tools/check.py
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo test --locked --workspace
+
+  image:
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        include:
+          - { os: ubuntu-latest, arch: amd64 }
+          - { os: ubuntu-24.04-arm, arch: arm64 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - run: docker build -t "$IMAGE:$ARCH-$GITHUB_SHA" .
+        env:
+          ARCH: ${{ matrix.arch }}
+      - name: Start it once
+        run: |
+          docker run -d --name try -p 7070:7070 "$IMAGE:$ARCH-$GITHUB_SHA"
+          for i in $(seq 30); do docker exec try /vibesync-server health && break; sleep 1; done
+          docker exec try /vibesync-server health
+          curl -fsS localhost:7070/api/about
+          docker logs try
+        env:
+          ARCH: ${{ matrix.arch }}
+      - if: github.event_name == 'push'
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE:$ARCH-$GITHUB_SHA"
+        env:
+          TOKEN: ${{ github.token }}
+          ARCH: ${{ matrix.arch }}
+
+  publish:
+    needs: [check, image]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+    steps:
+      - run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          case "$GITHUB_REF" in
+            refs/tags/v*) tags="-t $IMAGE:${GITHUB_REF_NAME#v} -t $IMAGE:latest" ;;
+            *) tags="-t $IMAGE:dev" ;;
+          esac
+          docker buildx imagetools create $tags "$IMAGE:amd64-$GITHUB_SHA" "$IMAGE:arm64-$GITHUB_SHA"
+        env:
+          TOKEN: ${{ github.token }}
