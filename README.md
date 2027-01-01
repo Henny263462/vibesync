@@ -1,7 +1,7 @@
 <p align="center"><img src="docs/logo.svg" width="96" alt="VibeSync"></p>
 <h1 align="center">VibeSync</h1>
 <p align="center">Keeps the Vibe apps in sync on all your devices and lets you work in them together.</p>
-<p align="center"><a href="https://sync.henny.dev">sync.henny.dev</a> · <a href="docs/HOSTING.md">Host it yourself</a> · <a href="docs/APPS.md">For app developers</a> · <a href="https://henny263462.github.io/vibe/">All Vibe apps</a></p>
+<p align="center"><a href="https://sync.henny.dev">sync.henny.dev</a> · <a href="docs/HOSTING.md">Host it yourself</a> · <a href="docs/APPS.md">For app developers</a> · <a href="https://henny-apps.github.io/vibe/">All Vibe apps</a></p>
 
 ![Sharing a notebook with other people](docs/shots/space.png)
 
