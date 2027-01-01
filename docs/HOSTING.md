@@ -5,7 +5,7 @@ You need a machine with Docker and, for access from outside, a domain. VibeSync 
 ## Start
 
 ```sh
-curl -O https://raw.githubusercontent.com/Henny263462/vibesync/main/docker-compose.yml
+curl -O https://raw.githubusercontent.com/henny-apps/vibesync/main/docker-compose.yml
 docker compose up -d
 docker compose logs vibesync
 ```

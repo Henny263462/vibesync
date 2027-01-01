@@ -26,7 +26,7 @@ Which apps can already do this is listed in their own README.
 ## Host it yourself
 
 ```sh
-curl -O https://raw.githubusercontent.com/Henny263462/vibesync/main/docker-compose.yml
+curl -O https://raw.githubusercontent.com/henny-apps/vibesync/main/docker-compose.yml
 docker compose up -d
 docker compose logs vibesync
 ```

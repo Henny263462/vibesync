@@ -2,8 +2,8 @@
 
 ```toml
 [dependencies]
-vibesync = { git = "https://github.com/Henny263462/vibesync", tag = "v0.1.0" }
-vibesync-folder = { git = "https://github.com/Henny263462/vibesync", tag = "v0.1.0" }
+vibesync = { git = "https://github.com/henny-apps/vibesync", tag = "v0.1.0" }
+vibesync-folder = { git = "https://github.com/henny-apps/vibesync", tag = "v0.1.0" }
 ```
 
 `vibesync` is for apps that keep records, such as VibeTasks. `vibesync-folder` comes on top for apps whose data is a folder of files, such as VibeNote. Use `vibesync::loro` instead of an own version of Loro.

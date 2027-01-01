@@ -1,6 +1,6 @@
 # How VibeSync protects your data
 
-Please report a hole [privately on GitHub](https://github.com/Henny263462/vibesync/security/advisories/new).
+Please report a hole [privately on GitHub](https://github.com/henny-apps/vibesync/security/advisories/new).
 
 ## Keys
 
