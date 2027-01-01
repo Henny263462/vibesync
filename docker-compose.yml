@@ -1,6 +1,6 @@
 services:
   vibesync:
-    image: ghcr.io/henny263462/vibesync:latest
+    image: ghcr.io/henny-apps/vibesync:latest
     restart: unless-stopped
     ports:
       - "127.0.0.1:7070:7070"
